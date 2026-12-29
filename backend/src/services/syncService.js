@@ -8,7 +8,8 @@ const documents = require('./documentService');
 const PRESENT_FOR_MS = 20 * 1000;
 const PERSON = 'name email title color';
 
-const load = (id) => Document.findById(id).select('-text +recent').populate('lastEditedBy', PERSON);
+/** Editors ask every second, so an ordinary check never reads the text. */
+const load = (id, fields = '-content -text') => Document.findById(id).select(fields).populate('lastEditedBy', PERSON);
 
 /** The operations after `version`, in order, or null if we no longer keep them all. */
 function changesSince(doc, version) {
@@ -32,15 +33,15 @@ async function others(doc, userId, cursor) {
  * the revision has moved on and the editor recognises its own operations.
  */
 async function sync(id, userId, { version, clientId, steps = [], cursor }) {
-  let doc = await load(id);
+  let doc = await load(id, steps.length ? '-text' : undefined);
   assertRole(doc, userId, steps.length ? 'editor' : 'viewer');
   let accepted = false;
   if (steps.length) {
     if (doc.deletedAt) throw new ApiError(409, 'IN_TRASH', 'This document is in the trash. Restore it to make changes.');
     documents.assertOpen(doc);
     accepted = await documents.applyChange(doc, userId, { version, steps, clientId });
-    doc = await load(id);
   }
+  if (steps.length || doc.revision !== version) doc = await load(id, '-content -text +recent');
   const role = assertRole(doc, userId);
   // A very large batch is not kept for others, but its sender still needs to hear that it was saved.
   const later = changesSince(doc, accepted ? version + steps.length : version);
