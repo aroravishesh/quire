@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const { ObjectId } = mongoose.Schema.Types;
 
-const ROLES = ['viewer', 'editor'];
+const ROLES = ['viewer', 'commenter', 'editor'];
 
 const documentSchema = new mongoose.Schema(
   {
@@ -15,6 +15,7 @@ const documentSchema = new mongoose.Schema(
     /** Goes up by one on every content save. A save must name the revision it started from. */
     revision: { type: Number, default: 1 },
     shares: [{ _id: false, user: { type: ObjectId, ref: 'User', required: true }, role: { type: String, enum: ROLES, required: true } }],
+    starredBy: [{ type: ObjectId, ref: 'User' }],
     importedFrom: { type: String, default: null },
     lastEditedBy: { type: ObjectId, ref: 'User' },
     contentUpdatedAt: { type: Date, default: Date.now },
