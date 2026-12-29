@@ -1,11 +1,13 @@
 "use client";
 
-import { Link2, UserMinus } from "lucide-react";
+import { CalendarX2, Crown, Link2, UserMinus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
+import { ConfirmModal, Modal } from "@/components/ui/modal";
+import { ROLE_LOOK } from "@/components/ui/role-badge";
 import { api, messageOf } from "@/lib/api";
+import { dayOf } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import type { DocumentSummary, ShareRole, User } from "@/lib/types";
 
@@ -15,6 +17,7 @@ function RoleSelect({ value, label, onChange }: { value: ShareRole; label: strin
   return (
     <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as ShareRole)} className={`${input} pr-1 font-medium`}>
       <option value="viewer">Can view</option>
+      <option value="commenter">Can comment</option>
       <option value="editor">Can edit</option>
     </select>
   );
@@ -25,8 +28,8 @@ function PersonRow({ person, note, children }: { person: User; note?: string; ch
     <li className="flex items-center gap-3 py-2">
       <Avatar person={person} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">{person.name}{note && <span className="font-normal text-subtle"> {note}</span>}</span>
-        <span className="block truncate text-[13px] text-subtle">{person.email}</span>
+        <span className="block truncate font-semibold">{person.name}</span>
+        <span className="block truncate text-[13px] text-subtle">{note ?? person.email}</span>
       </span>
       {children}
     </li>
@@ -39,8 +42,10 @@ export function ShareDialog({ document: doc, onClose, onChanged }: { document: D
   const [directory, setDirectory] = useState<User[]>([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<ShareRole>("editor");
+  const [until, setUntil] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [heir, setHeir] = useState<User | null>(null);
   const isOwner = doc.role === "owner";
 
   useEffect(() => {
@@ -60,10 +65,13 @@ export function ShareDialog({ document: doc, onClose, onChanged }: { document: D
     setBusy(false);
   }
 
-  const share = (to: string, as: ShareRole) => act(async () => {
-    setPeople((await api.share(doc.id, to, as)).document.people);
+  const share = (to: string, as: ShareRole, expiresAt?: string | null) => act(async () => {
+    setPeople((await api.share(doc.id, to, as, expiresAt)).document.people);
     setEmail("");
+    setUntil("");
   });
+  /** Access lasts to the end of the chosen day, in this person's own time zone. */
+  const endOf = (day: string) => (day ? new Date(`${day}T23:59:59`).toISOString() : null);
   const remove = (id: string) => act(async () => {
     await api.unshare(doc.id, id);
     setPeople((all) => all.filter((p) => p.user.id !== id));
@@ -84,10 +92,15 @@ export function ShareDialog({ document: doc, onClose, onChanged }: { document: D
     <Modal title={isOwner ? `Share “${doc.title}”` : "People with access"} onClose={onClose}>
       {isOwner && (
         <>
-          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void share(email, role); }}>
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void share(email, role, endOf(until)); }}>
             <input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" aria-label="Email address" className={`${input} min-w-0 flex-1 basis-40`} />
             <RoleSelect label="Access for this person" value={role} onChange={setRole} />
             <Button type="submit" disabled={busy}>Share</Button>
+            <label className="flex w-full items-center gap-2 text-[13px] text-muted-foreground">
+              Access ends
+              <input type="date" value={until} min={new Date().toLocaleDateString("en-CA")} onChange={(e) => setUntil(e.target.value)} className={`${input} h-8`} />
+              <span className="text-subtle">{until ? "at the end of that day" : "optional"}</span>
+            </label>
           </form>
           {suggestions.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px]">
@@ -104,16 +117,18 @@ export function ShareDialog({ document: doc, onClose, onChanged }: { document: D
       {error && <p role="alert" className="mt-3 rounded-xl bg-danger-soft px-3.5 py-2.5 font-medium text-danger">{error}</p>}
 
       <ul className="mt-4 divide-y border-t">
-        <PersonRow person={doc.owner} note={isOwner ? "(you)" : undefined}><span className="pr-2 font-medium text-subtle">Owner</span></PersonRow>
-        {people.map(({ user, role }) => (
-          <PersonRow key={user.id} person={user}>
+        <PersonRow person={doc.owner} note={isOwner ? "You" : undefined}><span className="pr-2 font-medium text-subtle">Owner</span></PersonRow>
+        {people.map(({ user, role, expiresAt, expired }) => (
+          <PersonRow key={user.id} person={user} note={expiresAt ? (expired ? "Access ended" : `Access until ${dayOf(expiresAt)}`) : undefined}>
             {isOwner ? (
               <>
                 <RoleSelect label={`Access for ${user.name}`} value={role} onChange={(next) => share(user.email, next)} />
+                {expiresAt && <Button variant="ghost" size="icon" disabled={busy} aria-label={`Remove the end date for ${user.name}`} title="Remove the end date" onClick={() => share(user.email, role, null)}><CalendarX2 /></Button>}
+                <Button variant="ghost" size="icon" disabled={busy || expired} aria-label={`Make ${user.name} the owner`} title={`Make ${user.name} the owner`} onClick={() => setHeir(user)}><Crown /></Button>
                 <Button variant="ghost" size="icon" disabled={busy} aria-label={`Remove ${user.name}`} title={`Remove ${user.name}`} onClick={() => remove(user.id)}><UserMinus /></Button>
               </>
             ) : (
-              <span className="pr-2 font-medium text-subtle">{role === "editor" ? "Can edit" : "Can view"}</span>
+              <span className="pr-2 font-medium text-subtle">{ROLE_LOOK[role].label}</span>
             )}
           </PersonRow>
         ))}
@@ -122,6 +137,15 @@ export function ShareDialog({ document: doc, onClose, onChanged }: { document: D
         <Button variant="secondary" onClick={copyLink}><Link2 /> Copy link</Button>
         <Button variant="ghost" onClick={onClose}>Done</Button>
       </div>
+      {heir && (
+        <ConfirmModal
+          title={`Make ${heir.name} the owner?`}
+          text={`${heir.name} will decide who has access and can delete the document. You will still be able to edit it. Only ${heir.name} can give it back.`}
+          confirm="Change owner"
+          onClose={() => setHeir(null)}
+          onConfirm={() => act(async () => { await api.transfer(doc.id, heir.id); onClose(); toast(`${heir.name} now owns “${doc.title}”.`); })}
+        />
+      )}
     </Modal>
   );
 }
