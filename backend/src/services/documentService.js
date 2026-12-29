@@ -2,18 +2,18 @@ const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Document = require('../models/Document');
 const Notification = require('../models/Notification');
-const Presence = require('../models/Presence');
 const User = require('../models/User');
 const Version = require('../models/Version');
 const ApiError = require('../utils/ApiError');
-const { assertRole, canEdit, canRead, roleOf } = require('./accessService');
+const { assertRole, canEdit, canRead, isCurrent, roleOf, sharedWith } = require('./accessService');
 const { log, logEdit, notify } = require('./activityService');
-const commentStamp = require('./commentService').stamp;
-const { EMPTY, parseContent } = require('./contentService');
+const { applySteps, EMPTY, parseContent } = require('./contentService');
 
 const SNAPSHOT_EVERY_MS = 5 * 60 * 1000;
 const MAX_VERSIONS = 50;
-const PRESENT_FOR_MS = 20 * 1000;
+const PAGE = 50;
+const KEEP_BATCHES = 100;
+const MAX_KEPT_BATCH_BYTES = 50 * 1024;
 const PEOPLE = [
   { path: 'owner', select: 'name email title color' },
   { path: 'shares.user', select: 'name email title color' },
@@ -33,10 +33,11 @@ function summary(doc, userId) {
   return {
     id: String(doc._id),
     title: doc.title,
-    excerpt: excerpt(doc),
+    excerpt: excerpt({ title: doc.title, text: doc.preview }),
     role: roleOf(doc, userId),
     owner: person(doc.owner),
-    people: doc.shares.filter((s) => s.user).map((s) => ({ user: person(s.user), role: s.role })),
+    people: doc.shares.filter((s) => s.user).map((s) => ({ user: person(s.user), role: s.role, expiresAt: s.expiresAt, expired: !isCurrent(s) })),
+    status: doc.status,
     lastEditedBy: person(doc.lastEditedBy),
     starred: doc.starredBy.some((u) => String(u) === String(userId)),
     importedFrom: doc.importedFrom,
@@ -62,20 +63,29 @@ async function loadLive(id, userId, needed) {
   return doc;
 }
 
+const assertOpen = (doc) => {
+  if (doc.status === 'approved') throw new ApiError(409, 'APPROVED', 'This document is approved and locked. The owner can reopen it.');
+};
+
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-async function list(userId, { view = 'all', q = '' }) {
+async function list(userId, { view = 'all', q = '', sort = 'recent', page = 0 }) {
   const scope = {
     all: { ...canRead(userId), deletedAt: null },
     owned: { owner: userId, deletedAt: null },
-    shared: { 'shares.user': userId, deletedAt: null },
+    shared: { ...sharedWith(userId), deletedAt: null },
     starred: { ...canRead(userId), starredBy: userId, deletedAt: null },
     trash: { owner: userId, deletedAt: { $ne: null } },
   }[view];
   const match = q ? { $regex: escapeRegex(q), $options: 'i' } : null;
   const filter = match ? { $and: [scope, { $or: [{ title: match }, { text: match }] }] } : scope;
-  const docs = await Document.find(filter).select('-content').sort({ contentUpdatedAt: -1 }).limit(200).populate(PEOPLE);
-  return docs.map((d) => summary(d, userId));
+  const docs = await Document.find(filter)
+    .select('-content -text')
+    .sort(sort === 'title' ? { title: 1, _id: 1 } : { contentUpdatedAt: -1, _id: -1 })
+    .collation({ locale: 'en', strength: 2 })
+    // One more than a page, to know whether there is another.
+    .skip(page * PAGE).limit(PAGE + 1).populate(PEOPLE);
+  return { documents: docs.slice(0, PAGE).map((d) => summary(d, userId)), more: docs.length > PAGE };
 }
 
 /** The numbers at the top of the library. */
@@ -83,7 +93,7 @@ async function overview(userId) {
   const live = { deletedAt: null };
   const [owned, shared, starred, mine] = await Promise.all([
     Document.countDocuments({ owner: userId, ...live }),
-    Document.countDocuments({ 'shares.user': userId, ...live }),
+    Document.countDocuments({ ...sharedWith(userId), ...live }),
     Document.countDocuments({ ...canRead(userId), starredBy: userId, ...live }),
     Document.distinct('_id', { ...canRead(userId), ...live }),
   ]);
@@ -112,36 +122,20 @@ async function setStar(id, userId, starred) {
 
 const get = async (id, userId) => full(await load(id, userId), userId);
 
-/** An open editor calls this every few seconds: it says "I am here" and learns what changed. */
-async function checkIn(id, userId) {
-  const doc = await Document.findById(id).select('-content -text');
-  const role = assertRole(doc, userId);
-  const now = new Date();
-  await Presence.updateOne({ document: id, user: userId }, { seenAt: now }, { upsert: true });
-  const [here, comments] = await Promise.all([
-    Presence.find({ document: id, user: { $ne: userId }, seenAt: { $gt: new Date(now - PRESENT_FOR_MS) } }).populate('user', 'name email title color'),
-    commentStamp(id),
-  ]);
-  return {
-    revision: doc.revision, role, title: doc.title, deletedAt: doc.deletedAt, comments,
-    here: here.filter((p) => p.user && roleOf(doc, p.user._id)).map((p) => person(p.user)),
-  };
-}
-
 async function rename(id, userId, title) {
   const before = await loadLive(id, userId, 'editor');
+  assertOpen(before);
   const next = title.trim() || 'Untitled document';
-  const done = await Document.updateOne({ _id: id, deletedAt: null, ...canEdit(userId) }, { title: next });
+  const done = await Document.updateOne({ _id: id, deletedAt: null, status: { $ne: 'approved' }, ...canEdit(userId) }, { title: next });
   if (!done.matchedCount) throw ApiError.notFound();
   if (next !== before.title) await log(id, userId, 'renamed', { detail: next });
   return get(id, userId);
 }
 
-/** Keeps the replaced content, but not one copy per keystroke. */
-async function snapshot(before, userId, always) {
+/** Keeps the replaced content every few minutes, not one copy per keystroke. */
+async function snapshot(before, always) {
   const recent = before.lastSnapshotAt && Date.now() - before.lastSnapshotAt < SNAPSHOT_EVERY_MS;
-  const sameAuthor = String(before.lastEditedBy) === String(userId);
-  if (!before.text || (!always && recent && sameAuthor)) return;
+  if (!before.text || (!always && recent)) return;
 
   await Version.create({
     document: before._id, content: before.content, text: before.text, revision: before.revision,
@@ -153,6 +147,30 @@ async function snapshot(before, userId, always) {
 }
 
 /**
+ * Adds one editor's operations to the document, if they build on its latest
+ * revision. Returns false if someone else got there first: the editor then
+ * merges what it missed and tries again. This is how two people can type at once.
+ */
+async function applyChange(doc, userId, { version, steps, clientId }) {
+  if (doc.revision !== version) return false;
+  const next = applySteps(doc.content, steps);
+  const batch = { from: version, to: version + steps.length, clientId, steps };
+  const small = Buffer.byteLength(JSON.stringify(steps)) <= MAX_KEPT_BATCH_BYTES;
+  const before = await Document.findOneAndUpdate(
+    { _id: doc._id, revision: version, deletedAt: null, status: { $ne: 'approved' }, ...canEdit(userId) },
+    {
+      $set: { ...next, revision: batch.to, lastEditedBy: userId, contentUpdatedAt: new Date(), ...(!small && { recent: [] }) },
+      ...(small && { $push: { recent: { $each: [batch], $slice: -KEEP_BATCHES } } }),
+    },
+    { returnDocument: 'before' },
+  );
+  if (!before) return false;
+  await snapshot(before, false);
+  await logEdit(doc._id, userId);
+  return true;
+}
+
+/**
  * Saves content only if nobody else saved since `baseRevision`. The check, the
  * permission and the write are one database operation, so two people saving at
  * the same moment cannot silently overwrite each other.
@@ -160,17 +178,19 @@ async function snapshot(before, userId, always) {
 async function saveContent(id, userId, { content, baseRevision, alwaysSnapshot = false }) {
   const parsed = parseContent(content);
   const before = await Document.findOneAndUpdate(
-    { _id: id, revision: baseRevision, deletedAt: null, ...canEdit(userId) },
-    { $set: { ...parsed, lastEditedBy: userId, contentUpdatedAt: new Date() }, $inc: { revision: 1 } },
+    { _id: id, revision: baseRevision, deletedAt: null, status: { $ne: 'approved' }, ...canEdit(userId) },
+    // Replacing everything is not an operation others can merge, so open editors reload.
+    { $set: { ...parsed, recent: [], lastEditedBy: userId, contentUpdatedAt: new Date() }, $inc: { revision: 1 } },
     { returnDocument: 'before' },
   );
   if (!before) {
     const current = await loadLive(id, userId, 'editor');
+    assertOpen(current);
     throw new ApiError(409, 'REVISION_CONFLICT', 'Someone else saved a newer version of this document.', {
       revision: current.revision, editedBy: person(current.lastEditedBy),
     });
   }
-  await snapshot(before, userId, alwaysSnapshot);
+  await snapshot(before, alwaysSnapshot);
   await logEdit(id, userId);
   return { revision: before.revision + 1, updatedAt: new Date() };
 }
@@ -191,22 +211,22 @@ async function restoreFromTrash(id, userId) {
 async function deleteForever(id, userId) {
   const doc = await load(id, userId, 'owner');
   if (!doc.deletedAt) throw ApiError.badRequest('Move the document to the trash first.', 'NOT_IN_TRASH');
-  await Promise.all([Version, Comment, Activity, Notification, Presence].map((Model) => Model.deleteMany({ document: id })));
+  await Promise.all([Version, Comment, Activity, Notification].map((Model) => Model.deleteMany({ document: id })));
   await Document.deleteOne({ _id: id, owner: userId });
 }
 
 /** Gives someone access, or changes the access they already have. */
-async function share(id, userId, { email, role }) {
+async function share(id, userId, { email, role, expiresAt }) {
   const doc = await loadLive(id, userId, 'owner');
   const target = await User.findOne({ email });
   if (!target) throw new ApiError(404, 'USER_NOT_FOUND', `No one here uses ${email}.`);
   if (target._id.equals(doc.owner._id)) throw ApiError.badRequest('You already own this document.', 'ALREADY_OWNER');
 
-  const changed = await Document.updateOne({ _id: id, 'shares.user': target._id }, { $set: { 'shares.$.role': role } });
+  const changed = await Document.updateOne({ _id: id, 'shares.user': target._id }, { $set: { 'shares.$.role': role, ...(expiresAt !== undefined && { 'shares.$.expiresAt': expiresAt }) } });
   if (changed.matchedCount) {
     await log(id, userId, 'role_changed', { person: target._id, detail: role });
   } else {
-    await Document.updateOne({ _id: id, 'shares.user': { $ne: target._id } }, { $push: { shares: { user: target._id, role } } });
+    await Document.updateOne({ _id: id, 'shares.user': { $ne: target._id } }, { $push: { shares: { user: target._id, role, expiresAt } } });
     await log(id, userId, 'shared', { person: target._id, detail: role });
     await notify([target._id], { actor: userId, document: id, type: 'shared', detail: role });
   }
@@ -223,11 +243,24 @@ async function unshare(id, userId, targetId) {
   await log(id, userId, leaving ? 'left' : 'access_removed', { person: targetId });
 }
 
+/** Editors move work between draft and review. Approving, and reopening what was approved, is for the owner. */
+async function setStatus(id, userId, next) {
+  const doc = await loadLive(id, userId, 'editor');
+  if (doc.status === next) return get(id, userId);
+  if (next === 'approved' || doc.status === 'approved') assertRole(doc, userId, 'owner');
+  const done = await Document.updateOne({ _id: id, status: doc.status }, { status: next });
+  if (!done.matchedCount) throw new ApiError(409, 'STATUS_CHANGED', 'Someone else just changed the status. Look again.');
+  await log(id, userId, 'status_changed', { detail: next });
+  const others = doc.shares.filter((s) => s.user && isCurrent(s)).map((s) => s.user._id);
+  await notify(next === 'approved' ? [doc.owner._id, ...others] : [doc.owner._id], { actor: userId, document: id, type: 'status_changed', detail: next });
+  return get(id, userId);
+}
+
 /** Hands the document to someone who already has access. The old owner stays on as an editor. */
 async function transfer(id, userId, targetId) {
   const doc = await loadLive(id, userId, 'owner');
-  if (!doc.shares.some((s) => s.user?._id.equals(targetId))) throw ApiError.badRequest('Share the document with this person first.', 'NOT_SHARED');
-  const shares = doc.shares.filter((s) => s.user && !s.user._id.equals(targetId)).map((s) => ({ user: s.user._id, role: s.role }));
+  if (!roleOf(doc, targetId)) throw ApiError.badRequest('Share the document with this person first.', 'NOT_SHARED');
+  const shares = doc.shares.filter((s) => s.user && !s.user._id.equals(targetId)).map((s) => ({ user: s.user._id, role: s.role, expiresAt: s.expiresAt }));
   const done = await Document.updateOne(
     { _id: id, owner: userId, 'shares.user': targetId },
     { owner: targetId, shares: [...shares, { user: userId, role: 'editor' }] },
@@ -263,6 +296,6 @@ async function restoreVersion(id, userId, versionId, baseRevision) {
 }
 
 module.exports = {
-  checkIn, copy, create, deleteForever, get, list, load, moveToTrash, overview, rename, restoreFromTrash,
-  restoreVersion, saveContent, setStar, share, transfer, unshare, version, versions,
+  applyChange, assertOpen, copy, create, deleteForever, get, list, load, moveToTrash, overview, rename, restoreFromTrash,
+  restoreVersion, saveContent, setStar, setStatus, share, transfer, unshare, version, versions,
 };

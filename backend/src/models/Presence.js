@@ -6,6 +6,8 @@ const { ObjectId } = mongoose.Schema.Types;
 const presenceSchema = new mongoose.Schema({
   document: { type: ObjectId, required: true },
   user: { type: ObjectId, ref: 'User', required: true },
+  /** Where they are in the text. */
+  cursor: { type: { _id: false, anchor: Number, head: Number }, default: null },
   seenAt: { type: Date, required: true, expires: 60 },
 });
 

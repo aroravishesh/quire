@@ -4,10 +4,11 @@ const multer = require('multer');
 const config = require('../config');
 const { requireUser } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
-const { ROLES } = require('../models/Document');
-const { listActivity } = require('../services/activityService');
+const { ROLES, STATUSES } = require('../models/Document');
+const { activityCsv, listActivity } = require('../services/activityService');
 const comments = require('../services/commentService');
 const documents = require('../services/documentService');
+const { sync } = require('../services/syncService');
 const { convertFile } = require('../services/importService');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -26,8 +27,13 @@ router.get(
   validate(
     query('view').optional().isIn(['all', 'owned', 'shared', 'starred', 'trash']).withMessage('Unknown list.'),
     query('q').optional().isString().trim().isLength({ max: 100 }).withMessage('Search for up to 100 characters.'),
+    query('sort').optional().isIn(['recent', 'title']).withMessage('Unknown order.'),
+    query('page').optional().isInt({ min: 0, max: 1000 }).withMessage('Unknown page.').toInt(),
   ),
-  asyncHandler(async (req, res) => res.json({ documents: await documents.list(req.user._id, { view: req.query.view, q: req.query.q }) })),
+  asyncHandler(async (req, res) => {
+    const { view, q, sort, page } = req.query;
+    res.json(await documents.list(req.user._id, { view, q, sort, page }));
+  }),
 );
 
 router.get('/overview', asyncHandler(async (req, res) => res.json(await documents.overview(req.user._id))));
@@ -56,9 +62,19 @@ router.get('/:id', validate(id('id')), asyncHandler(async (req, res) => {
   res.json({ document: await documents.get(req.params.id, req.user._id) });
 }));
 
-router.post('/:id/check-in', validate(id('id')), asyncHandler(async (req, res) => {
-  res.json(await documents.checkIn(req.params.id, req.user._id));
-}));
+/** The one call an open editor makes: here is what I typed and where I am; what did I miss? */
+router.post(
+  '/:id/sync',
+  validate(
+    id('id'),
+    body('version').isInt({ min: 1 }).withMessage('The sync is missing its revision.').toInt(),
+    body('clientId').isString().isLength({ min: 8, max: 64 }).withMessage('The sync is missing its client.'),
+    body('steps').optional().isArray({ max: 1000 }).withMessage('That is too much to save at once.'),
+    body('cursor').optional({ values: 'null' }).isObject().withMessage('Unknown cursor.'),
+    body(['cursor.anchor', 'cursor.head']).optional().isInt({ min: 0, max: 10_000_000 }).withMessage('Unknown cursor.').toInt(),
+  ),
+  asyncHandler(async (req, res) => res.json(await sync(req.params.id, req.user._id, req.body))),
+);
 
 router.post('/:id/copy', validate(id('id')), asyncHandler(async (req, res) => {
   res.status(201).json({ document: await documents.copy(req.params.id, req.user._id) });
@@ -98,6 +114,8 @@ router.put(
     id('id'),
     body('email').isString().trim().toLowerCase().isEmail().withMessage('Enter a valid email address.'),
     body('role').isIn(ROLES).withMessage('Choose "Can view", "Can comment" or "Can edit".'),
+    body('expiresAt').optional({ values: 'null' }).isISO8601().withMessage('Choose a valid date.').bail()
+      .custom((date) => new Date(date) > new Date()).withMessage('Choose a date in the future.'),
   ),
   asyncHandler(async (req, res) => res.json({ document: await documents.share(req.params.id, req.user._id, req.body) })),
 );
@@ -115,6 +133,15 @@ router.put('/:id/owner', validate(id('id'), body('userId').isMongoId().withMessa
 router.get('/:id/activity', validate(id('id')), asyncHandler(async (req, res) => {
   await documents.load(req.params.id, req.user._id, 'editor');
   res.json({ activity: await listActivity(req.params.id) });
+}));
+
+router.get('/:id/activity.csv', validate(id('id')), asyncHandler(async (req, res) => {
+  await documents.load(req.params.id, req.user._id, 'editor');
+  res.attachment('activity.csv').type('text/csv').send(await activityCsv(req.params.id));
+}));
+
+router.put('/:id/status', validate(id('id'), body('status').isIn(STATUSES).withMessage('Unknown status.')), asyncHandler(async (req, res) => {
+  res.json({ document: await documents.setStatus(req.params.id, req.user._id, req.body.status) });
 }));
 
 router.get('/:id/comments', validate(id('id')), asyncHandler(async (req, res) => {
