@@ -1,3 +1,4 @@
+const { Types } = require('mongoose');
 const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Document = require('../models/Document');
@@ -222,11 +223,16 @@ async function share(id, userId, { email, role, expiresAt }) {
   if (!target) throw new ApiError(404, 'USER_NOT_FOUND', `No one here uses ${email}.`);
   if (target._id.equals(doc.owner._id)) throw ApiError.badRequest('You already own this document.', 'ALREADY_OWNER');
 
-  const changed = await Document.updateOne({ _id: id, 'shares.user': target._id }, { $set: { 'shares.$.role': role, ...(expiresAt !== undefined && { 'shares.$.expiresAt': expiresAt }) } });
+  // Choosing a role for someone whose access has ended gives it back.
+  const existing = doc.shares.find((s) => s.user?._id.equals(target._id));
+  if (existing && !isCurrent(existing) && expiresAt === undefined) expiresAt = null;
+
+  const changed = await Document.updateOne({ _id: id, owner: userId, 'shares.user': target._id }, { $set: { 'shares.$.role': role, ...(expiresAt !== undefined && { 'shares.$.expiresAt': expiresAt }) } });
   if (changed.matchedCount) {
     await log(id, userId, 'role_changed', { person: target._id, detail: role });
   } else {
-    await Document.updateOne({ _id: id, 'shares.user': { $ne: target._id } }, { $push: { shares: { user: target._id, role, expiresAt } } });
+    const added = await Document.updateOne({ _id: id, owner: userId, 'shares.user': { $ne: target._id } }, { $push: { shares: { user: target._id, role, expiresAt } } });
+    if (!added.matchedCount) return get(id, userId);
     await log(id, userId, 'shared', { person: target._id, detail: role });
     await notify([target._id], { actor: userId, document: id, type: 'shared', detail: role });
   }
@@ -260,10 +266,13 @@ async function setStatus(id, userId, next) {
 async function transfer(id, userId, targetId) {
   const doc = await loadLive(id, userId, 'owner');
   if (!roleOf(doc, targetId)) throw ApiError.badRequest('Share the document with this person first.', 'NOT_SHARED');
-  const shares = doc.shares.filter((s) => s.user && !s.user._id.equals(targetId)).map((s) => ({ user: s.user._id, role: s.role, expiresAt: s.expiresAt }));
+  const target = new Types.ObjectId(String(targetId));
+  // Computed by the database from the list as it is now, so a change made at the same moment is kept.
+  const others = { $filter: { input: '$shares', cond: { $ne: ['$$this.user', target] } } };
   const done = await Document.updateOne(
-    { _id: id, owner: userId, 'shares.user': targetId },
-    { owner: targetId, shares: [...shares, { user: userId, role: 'editor' }] },
+    { _id: id, owner: userId, ...sharedWith(target) },
+    [{ $set: { owner: target, shares: { $concatArrays: [others, [{ user: userId, role: 'editor', expiresAt: null }]] } } }],
+    { updatePipeline: true },
   );
   if (!done.matchedCount) throw ApiError.notFound();
   await log(id, userId, 'owner_changed', { person: targetId });
