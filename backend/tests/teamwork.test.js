@@ -85,13 +85,13 @@ test('ownership moves to someone with access, and the old owner stays as an edit
 test('an open document shows who else is there', async () => {
   const { id } = await createDoc(people.maya);
   await shareWith(people.maya, id, 'arjun', 'viewer').expect(200);
-  const checkIn = async (agent) => (await agent.post(`/api/documents/${id}/check-in`).expect(200)).body;
+  const checkIn = async (agent) => (await agent.post(`/api/documents/${id}/sync`).send({ version: 1, clientId: 'test-client' }).expect(200)).body;
   const first = await checkIn(people.maya);
   assert.deepEqual(first.here, []);
   assert.deepEqual((await checkIn(people.arjun)).here.map((p) => p.name), ['Maya Chen']);
   await comment(people.maya, id, 'note').expect(201);
   assert.notEqual((await checkIn(people.maya)).comments, first.comments);
-  await people.lena.post(`/api/documents/${id}/check-in`).expect(404);
+  await people.lena.post(`/api/documents/${id}/sync`).send({ version: 1, clientId: 'test-client' }).expect(404);
 });
 
 test('stars are personal, and a copy is private to whoever made it', async () => {
