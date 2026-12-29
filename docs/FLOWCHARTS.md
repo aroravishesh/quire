@@ -80,6 +80,21 @@ stateDiagram-v2
   end note
 ```
 
+## Signing up
+
+```mermaid
+flowchart TD
+  A[Name, email and password] --> B{All valid?}
+  B -- No --> C[Say which one to fix]
+  B -- Yes --> D{Too many new accounts this hour?}
+  D -- Yes --> E[429: try again later]
+  D -- No --> F[Hash the password]
+  F --> G{Is the email already used?}
+  G -- Yes --> H[409: sign in instead]
+  G -- No --> I[Create the account and start a session]
+  I --> J[Open the page they were on their way to]
+```
+
 ## Signing in
 
 ```mermaid

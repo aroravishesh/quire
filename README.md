@@ -42,9 +42,9 @@ Open <http://localhost:3100>. The first run downloads a MongoDB program into `ba
 
 To use your own MongoDB instead, run `docker compose up -d` or start any server, put its address in `backend/.env` as `MONGODB_URI`, and run `npm --prefix backend run seed`.
 
-### Demo people
+### Accounts
 
-The sign-in page has a button for each. The password for all three is `quire-demo`.
+Create your own account from the sign-in page, or look around as one of three demo people. The sign-in page has a button for each. The password for all three is `quire-demo`.
 
 | Person | Email | "Q1 launch plan" |
 |---|---|---|

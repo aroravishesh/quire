@@ -114,9 +114,10 @@ Three things keep it safe:
 ## Security
 
 - Sessions are signed, `httpOnly` cookies. A person can end all of their sessions at once.
-- Passwords are stored as bcrypt hashes. Repeated failed sign-ins are slowed down for each account.
+- Passwords are stored as bcrypt hashes. After 20 wrong passwords an account waits 15 minutes, and floods of new accounts are stopped. Both counts are in the database, so every server instance shares them.
 - Roles, end dates and approval locks are checked by the API on every request, never only in the browser.
 - Viewers and commenters cannot see version history or the activity log, because these can hold text that was removed.
+- Sharing suggests only people you already work with, never everyone who has an account.
 - The downloaded activity log cannot run spreadsheet formulas.
 
 ## Limits today
@@ -124,11 +125,11 @@ Three things keep it safe:
 - Search reads the text of the documents a person can open. That is quick for hundreds of documents; many thousands would need a search index.
 - The last 50 versions are kept, one for every five minutes of editing.
 - Images are not supported yet.
-- Demo accounts only. There is no sign-up or single sign-on.
+- Sign-up does not confirm the email address, and there is no password reset or single sign-on.
 
 ## If it grows
 
 1. Send changes over an open connection instead of asking each second
 2. Add a search index
 3. Move operations to their own collection, with a saved copy of the document every few hundred
-4. Add single sign-on and workspaces
+4. Confirm email addresses, then add password reset, single sign-on and workspaces

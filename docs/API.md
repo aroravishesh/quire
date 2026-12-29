@@ -1,6 +1,6 @@
 # API
 
-All paths start with `/api`. Everything except signing in and the health check needs a session cookie.
+All paths start with `/api`. Everything except signing up, signing in and the health check needs a session cookie.
 
 Errors look the same everywhere: `code` is for programs, `message` is for people.
 
@@ -16,16 +16,18 @@ Errors look the same everywhere: `code` is for programs, `message` is for people
 | 404 | It does not exist, or you have no access |
 | 409 | It changed, is locked or is in the trash |
 | 413 | Too large |
+| 429 | Too many attempts; try later |
 
 ## Sign-in and people
 
 | Request | Does |
 |---|---|
+| `POST /auth/signup` | Creates an account with `name`, `email` and `password`, and signs in |
 | `POST /auth/login` | Signs in with `email` and `password` |
 | `POST /auth/logout` | Signs out here |
 | `POST /auth/logout-everywhere` | Signs out on every device |
 | `GET /auth/me` | Who is signed in |
-| `GET /auth/people` | People to share with |
+| `GET /auth/people` | Suggestions for sharing: demo people, and people you already share with |
 | `GET /auth/notifications` | The latest 30 |
 | `POST /auth/notifications/read` | Marks them all as read |
 
