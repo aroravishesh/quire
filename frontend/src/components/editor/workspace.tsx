@@ -1,31 +1,44 @@
 "use client";
 
+import type { EditorState } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import { ArrowLeft, Ellipsis, FileDown, FileUp, History, Printer, Share2, Trash2, UsersRound } from "lucide-react";
+import { ArrowLeft, Copy, Ellipsis, FileDown, FileUp, MessageSquare, Printer, Share2, Trash2, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ShareDialog } from "@/components/documents/share-dialog";
 import { LogoMark } from "@/components/layout/logo";
+import { Notifications } from "@/components/layout/notifications";
 import { UserMenu } from "@/components/layout/user-menu";
 import { AvatarStack } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { RoleBadge } from "@/components/ui/role-badge";
-import { api, ApiError, messageOf } from "@/lib/api";
-import { Autosaver, type SaveState } from "@/lib/autosaver";
+import { api, messageOf } from "@/lib/api";
+import { commentMeta, findQuote } from "@/lib/comment-marks";
+import { Collaboration, cursorMeta, mergeChanges, RemoteCursors, replaceDocument, unsentSteps, versionOf } from "@/lib/collaboration";
 import { editorExtensions } from "@/lib/editor-extensions";
 import { downloadText, toMarkdown } from "@/lib/export-markdown";
 import { exactTime, plural } from "@/lib/format";
+import { Syncer, type SaveState } from "@/lib/syncer";
 import { toast, toastError } from "@/lib/toast";
-import type { FullDocument, Version } from "@/lib/types";
-import { HistoryPanel } from "./history-panel";
+import type { CommentThread, FullDocument, Person, Status, SyncReply, Version } from "@/lib/types";
+import { ActivityList } from "./activity-list";
+import { CommentList } from "./comment-list";
+import { HistoryList } from "./history-list";
 import { NoticeBar } from "./notice-bar";
+import { Outline } from "./outline";
 import { SaveStatus } from "./save-status";
+import { SelectionBar } from "./selection-bar";
+import { SidePanel, type PanelTab } from "./side-panel";
+import { StatusMenu } from "./status-menu";
 import { Toolbar } from "./toolbar";
 
-const CHECK_EVERY_MS = 8000;
-const page = "print-page mx-auto min-h-[70vh] w-full max-w-[816px] rounded-2xl border bg-surface px-6 py-10 shadow-card sm:px-16 sm:py-14";
+/** How often to ask for news: quickly while someone else is here, rarely when alone. */
+const TOGETHER_MS = 1000;
+const ALONE_MS = 5000;
+const NOBODY: Person[] = [];
+const page = "print-page mx-auto min-h-[70vh] w-full max-w-[816px] rounded-3xl border bg-surface px-6 py-10 shadow-card sm:px-16 sm:py-14";
 
 function VersionPreview({ version }: { version: Version }) {
   const editor = useEditor({
@@ -64,7 +77,7 @@ function TitleInput({ title, readOnly, onRename }: { title: string; readOnly: bo
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") setDraft(null);
       }}
-      className="h-9 max-w-full min-w-24 [field-sizing:content] truncate sm:max-w-md rounded-lg border border-transparent bg-transparent px-2 text-[15px] font-semibold outline-none read-only:cursor-default not-read-only:hover:border-border not-read-only:focus:border-primary"
+      className="h-9 max-w-full min-w-0 [field-sizing:content] truncate sm:max-w-md rounded-lg border border-transparent bg-transparent px-2 text-[15px] font-semibold outline-none read-only:cursor-default not-read-only:hover:border-border not-read-only:focus:border-primary"
     />
   );
 }
@@ -74,94 +87,150 @@ export function Workspace({ initial }: { initial: FullDocument }) {
   const [doc, setDoc] = useState(initial);
   const [saveState, setSaveState] = useState<SaveState>({ kind: "saved" });
   const [sharing, setSharing] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [panel, setPanel] = useState<PanelTab | null>(null);
+  const [here, setHere] = useState(NOBODY);
+  const [threads, setThreads] = useState<CommentThread[]>([]);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [draftQuote, setDraftQuote] = useState<string | null>(null);
+  const [revision, setRevision] = useState(initial.revision);
+  const commentStamp = useRef("");
+  const hereRef = useRef(0);
   const [preview, setPreview] = useState<Version | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [saver] = useState(() => new Autosaver({
-    revision: initial.revision,
-    save: (content: FullDocument["content"], base, overwrite) => api.save(initial.id, content, base, overwrite),
-    onState: setSaveState,
-  }));
+  const [clientId] = useState(() => crypto.randomUUID());
+  const [extensions] = useState(() => [...editorExtensions, Collaboration.configure({ version: initial.revision, clientId }), RemoteCursors]);
 
-  const canEdit = doc.role !== "viewer" && !doc.deletedAt && saveState.kind !== "blocked";
+  const canComment = doc.role !== "viewer" && !doc.deletedAt && saveState.kind !== "blocked";
+  const isEditor = doc.role === "owner" || doc.role === "editor";
+  const canEdit = canComment && isEditor && doc.status !== "approved";
 
+  const syncerRef = useRef<Syncer<SyncReply> | null>(null);
   const editor = useEditor({
-    extensions: editorExtensions,
+    extensions,
     content: initial.content,
     editable: canEdit,
     immediatelyRender: false,
     editorProps: { attributes: { class: "prose-doc min-h-[60vh]", role: "textbox", "aria-multiline": "true", "aria-label": "Document text" } },
-    onUpdate: ({ editor }) => {
-      // The node is immutable, so this is exactly what was on screen, turned into JSON only if it is sent.
-      const snapshot = editor.state.doc;
-      saver.change(() => snapshot.toJSON());
-    },
+    // Also runs for other people's changes, which leave nothing to send.
+    onUpdate: ({ editor }) => { if (unsentSteps(editor.state)) syncerRef.current?.changed(); },
   });
 
   useEffect(() => { editor?.setEditable(canEdit, false); }, [editor, canEdit]);
+  useEffect(() => {
+    if (!editor) return;
+    const quotes = threads.filter((t) => t.quote && !t.resolvedAt).map(({ id, quote }) => ({ id, quote }));
+    editor.view.dispatch(editor.state.tr.setMeta(...commentMeta(quotes, activeThread)));
+  }, [editor, threads, activeThread]);
   useEffect(() => { document.title = `${doc.title} · Quire`; }, [doc.title]);
 
-  /** Shows what the server has. Not used while there are changes it does not have, unless the person asked. */
+  /** Shows what the server has, in place of what is on screen. */
   const show = useCallback((next: FullDocument) => {
     setDoc(next);
-    if (next.revision !== saver.revision || !saver.isClean) editor?.commands.setContent(next.content, { emitUpdate: false });
-    saver.accept(next.revision);
-  }, [editor, saver]);
+    setRevision(next.revision);
+    if (editor && !editor.isDestroyed) replaceDocument(editor, next.content, next.revision, clientId);
+    syncerRef.current?.reset();
+  }, [editor, clientId]);
 
-  // Leaving: send what is waiting, and warn if closing the tab would lose it.
+  // Names, roles and status, but not the text, which the editor already has.
+  const refreshDetails = useCallback(async () => {
+    const { document: next } = await api.get(initial.id);
+    setDoc((d) => ({ ...next, content: d.content }));
+  }, [initial.id]);
+
+  const onReply = useEffectEvent((reply: SyncReply) => {
+    setRevision(reply.revision);
+    setHere(reply.here.length ? reply.here : NOBODY);
+    if (reply.role !== doc.role || reply.title !== doc.title || reply.status !== doc.status || reply.deletedAt !== doc.deletedAt) refreshDetails().catch(() => {});
+    if (reply.comments !== commentStamp.current) {
+      api.comments(initial.id).then(({ comments }) => { commentStamp.current = reply.comments; setThreads(comments); }, () => {});
+    }
+  });
+
+  // The link between this editor and the server, for as long as the page is open.
   useEffect(() => {
+    if (!editor) return;
+    /** After leaving the page, unsent changes are finished on a copy without a screen. */
+    let detached: EditorState | null = null;
+    const state = () => detached ?? editor.state;
+    const syncer = new Syncer<SyncReply>({
+      unsent: () => unsentSteps(state()),
+      send: (steps) => {
+        const { anchor, head } = state().selection;
+        return api.sync(initial.id, { version: versionOf(state()), clientId, steps, cursor: !detached && editor.isEditable && editor.isFocused ? { anchor, head } : null });
+      },
+      receive: (changes) => {
+        const tr = mergeChanges(state(), changes);
+        if (!tr) return;
+        if (detached) detached = detached.apply(tr);
+        else editor.view.dispatch(tr);
+      },
+      reload: async () => {
+        if (detached) return;
+        try {
+          const { document: next } = await api.get(initial.id);
+          if (!detached && !unsentSteps(state())) show(next);
+        } catch {
+          // The next check asks again.
+        }
+      },
+      onReply: (reply) => { if (!detached) onReply(reply); },
+      onState: (next) => { if (!detached) setSaveState(next); },
+    });
+    syncerRef.current = syncer;
+
+    let last = 0;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      last = Date.now();
+      void syncer.sync();
+    };
+    const timer = setInterval(() => { if (Date.now() - last >= (hereRef.current ? TOGETHER_MS : ALONE_MS) - 50) check(); }, TOGETHER_MS);
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (saver.isClean) return;
-      void saver.flush();
+      if (syncer.isClean) return;
+      void syncer.flush();
       e.preventDefault();
     };
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); void saver.flush(); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); void syncer.flush(); }
     };
+    check();
+    window.addEventListener("focus", check);
     window.addEventListener("beforeunload", onLeave);
     window.addEventListener("keydown", onKey);
     return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
       window.removeEventListener("beforeunload", onLeave);
       window.removeEventListener("keydown", onKey);
-      void saver.flush();
+      detached = editor.state;
+      void syncer.flush();
+      if (syncerRef.current === syncer) syncerRef.current = null;
     };
-  }, [saver]);
+  }, [editor, initial.id, clientId, show]);
 
-  // Notice other people's saves, renames and access changes.
   useEffect(() => {
-    let current = true;
-    async function check() {
-      if (document.visibilityState !== "visible" || !saver.isClean) return;
-      try {
-        const status = await api.status(initial.id);
-        const same = status.revision === saver.revision && status.role === doc.role && status.title === doc.title && status.deletedAt === doc.deletedAt;
-        if (!current || same || !saver.isClean) return;
-        const { document: next } = await api.get(initial.id);
-        // Typing may have started while we were asking. If so, the next save sorts it out.
-        if (!current || !saver.isClean) return;
-        const newText = next.revision > saver.revision;
-        show(next);
-        if (newText && next.lastEditedBy) toast(`Updated with ${next.lastEditedBy.name}'s changes.`);
-      } catch (e) {
-        if (current && e instanceof ApiError && e.status === 404) setSaveState({ kind: "blocked", message: "You no longer have access to this document." });
-      }
-    }
-    const timer = setInterval(check, CHECK_EVERY_MS);
-    window.addEventListener("focus", check);
-    return () => { current = false; clearInterval(timer); window.removeEventListener("focus", check); };
-  }, [initial.id, doc.role, doc.title, doc.deletedAt, saver, show]);
+    hereRef.current = here.length;
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(...cursorMeta(here)));
+  }, [editor, here]);
+
+  const flush = async () => syncerRef.current?.flush();
 
   async function attempt(work: () => Promise<void>) {
     try { await work(); } catch (e) { toastError(messageOf(e)); }
   }
 
-  const refreshDetails = () => attempt(async () => {
-    const { document: next } = await api.get(doc.id);
-    setDoc((d) => ({ ...d, people: next.people, title: next.title }));
-  });
   const rename = (title: string) => attempt(async () => {
     const { document: next } = await api.rename(doc.id, title);
     setDoc((d) => ({ ...d, title: next.title }));
+  });
+  const setStatus = (status: Status) => attempt(async () => {
+    await flush();
+    show((await api.setStatus(doc.id, status)).document);
+  });
+  const keepMine = (theirs: number) => attempt(async () => {
+    if (!editor) return;
+    await api.overwrite(doc.id, editor.getJSON(), theirs);
+    show((await api.get(doc.id)).document);
   });
   const loadTheirs = () => attempt(async () => show((await api.get(doc.id)).document));
   const insertFile = (file: File) => attempt(async () => {
@@ -170,29 +239,52 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     toast(warnings.length ? `Inserted ${file.name}, but ${warnings.join(" and ")}.` : `Inserted ${file.name}.`);
   });
   const moveToTrash = () => attempt(async () => {
-    await saver.flush();
+    await flush();
     await api.trash(doc.id);
     router.push("/");
     toast("Moved to the trash.", { label: "Undo", run: () => void attempt(async () => { await api.restore(doc.id); router.push(`/d/${doc.id}`); }) });
   });
-  const openHistory = () => attempt(async () => {
-    await saver.flush();
-    setHistoryOpen(true);
+  const openPanel = (tab: PanelTab | null) => attempt(async () => {
+    if (tab !== "history") setPreview(null);
+    if (tab && tab !== "comments") await flush();
+    setPanel(tab);
   });
-  const closeHistory = () => { setHistoryOpen(false); setPreview(null); };
+  const commentOn = (quote: string) => { setDraftQuote(quote); setPreview(null); setPanel("comments"); };
+  function showQuote({ id, quote }: CommentThread) {
+    setActiveThread(id);
+    const range = editor && findQuote(editor.state.doc, quote);
+    if (!range) return toast("Those words have been changed since the comment was written.");
+    const at = editor.view.domAtPos(range.from).node;
+    (at instanceof Element ? at : at.parentElement)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  function onTextClick(e: React.MouseEvent) {
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-comment]")?.dataset.comment;
+    if (!id || !window.getSelection()?.isCollapsed) return;
+    setActiveThread(id);
+    setPanel("comments");
+  }
+  const makeCopy = () => attempt(async () => {
+    await flush();
+    const { document: next } = await api.copy(doc.id);
+    router.push(`/d/${next.id}`);
+    toast("This is your own copy. Nobody else can see it yet.");
+  });
   const selectVersion = (id: string | null) => attempt(async () => setPreview(id ? (await api.version(doc.id, id)).version : null));
   const restoreVersion = (version: Version) => attempt(async () => {
-    await saver.flush();
-    show((await api.restoreVersion(doc.id, version.id, saver.revision)).document);
+    await flush();
+    show((await api.restoreVersion(doc.id, version.id, editor ? versionOf(editor.state) : revision)).document);
     setPreview(null);
     toast("Restored. The version it replaced is in the history.");
   });
+
+  const openThreads = threads.filter((t) => !t.resolvedAt).length;
+  const tabs: PanelTab[] = isEditor && !doc.deletedAt ? ["comments", "activity", "history"] : ["comments"];
 
   const menuItems = [
     ...(canEdit ? [{ label: "Insert a file here (.docx, .md, .txt)", icon: FileUp, onSelect: () => fileInput.current?.click() }] : []),
     { label: "Download as Markdown", icon: FileDown, onSelect: () => editor && downloadText(doc.title, toMarkdown(editor.getHTML())) },
     { label: "Print or save as PDF", icon: Printer, onSelect: () => window.print() },
-    ...(canEdit ? [{ label: "Version history", icon: History, onSelect: openHistory }] : []),
+    { label: "Make a copy", icon: Copy, onSelect: makeCopy },
     ...(doc.role === "owner" && !doc.deletedAt ? [{ label: "Move to trash", icon: Trash2, danger: true, onSelect: moveToTrash }] : []),
   ];
 
@@ -204,19 +296,38 @@ export function Workspace({ initial }: { initial: FullDocument }) {
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <div className="min-w-0"><TitleInput title={doc.title} readOnly={!canEdit} onRename={rename} /></div>
-          {canEdit ? <SaveStatus state={saveState} onRetry={() => void saver.flush()} /> : <RoleBadge role={doc.role} />}
+          {canEdit ? <SaveStatus state={saveState} onRetry={() => void flush()} /> : <RoleBadge role={doc.role} />}
+          <span className="max-md:hidden">
+            <StatusMenu status={doc.status} role={canComment ? doc.role : "viewer"} onChange={setStatus} />
+          </span>
         </div>
         {doc.role !== "owner" && <span className="hidden text-[13px] text-subtle lg:block">Shared by {doc.owner.name}</span>}
-        <span className="hidden md:block"><AvatarStack people={doc.people.map((p) => p.user)} /></span>
+        {here.length > 0 && (
+          <span className="hidden items-center gap-2 text-[13px] font-medium md:flex">
+            <span aria-hidden className="size-[7px] rounded-full bg-dot-green" />
+            <AvatarStack people={here} label="Also here:" />
+            <span>{here.length === 1 ? `${here[0].name.split(" ")[0]} is here` : `${here.length} others here`}</span>
+          </span>
+        )}
+        <button type="button" aria-label={`Comments, ${openThreads} open`} title="Comments, activity and history" aria-pressed={!!panel} onClick={() => openPanel(panel ? null : "comments")} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground">
+          <MessageSquare className="size-[18px]" />{openThreads > 0 && openThreads}
+        </button>
         <Button size="sm" variant={doc.role === "owner" ? "primary" : "secondary"} aria-label={doc.role === "owner" ? "Share" : "People with access"} onClick={() => setSharing(true)}>
           {doc.role === "owner" ? <Share2 /> : <UsersRound />}<span className="hidden sm:inline">{doc.role === "owner" ? "Share" : "People"}</span>
         </Button>
         <Menu label="More" items={menuItems} trigger={<Ellipsis className="size-[18px]" />} triggerClassName="grid size-9 place-items-center rounded-full text-muted-foreground hover:bg-muted" />
+        <span className="max-sm:hidden"><Notifications /></span>
         <UserMenu compact />
       </header>
 
       {canEdit && editor && !preview && <Toolbar editor={editor} />}
       {doc.role === "viewer" && saveState.kind !== "blocked" && <NoticeBar tone="info">{doc.owner.name} shared this with you to read. Ask them if you need to edit.</NoticeBar>}
+      {doc.role === "commenter" && saveState.kind !== "blocked" && <NoticeBar tone="info">You can comment here but not change the text. Select some words to comment on them.</NoticeBar>}
+      {doc.status === "approved" && isEditor && !doc.deletedAt && (
+        <NoticeBar tone="info" actions={doc.role === "owner" && <Button size="sm" variant="secondary" onClick={() => setStatus("draft")}>Reopen for editing</Button>}>
+          This document is approved, so nobody can change it. Comments are still open.
+        </NoticeBar>
+      )}
       {doc.deletedAt && <NoticeBar tone="warning" actions={<Button size="sm" onClick={() => attempt(async () => show((await api.restore(doc.id)).document))}>Restore</Button>}>This document is in the trash.</NoticeBar>}
       {saveState.kind === "blocked" && <NoticeBar tone="danger">{saveState.message} Your text is still on screen, so you can copy it.</NoticeBar>}
       {saveState.kind === "error" && <NoticeBar tone="danger">{saveState.message} {saveState.retrying ? "Keep this tab open; we will keep trying." : ""}</NoticeBar>}
@@ -225,16 +336,16 @@ export function Workspace({ initial }: { initial: FullDocument }) {
           tone="warning"
           actions={<>
             <Button size="sm" variant="secondary" onClick={loadTheirs}>Use theirs</Button>
-            <Button size="sm" onClick={() => void saver.keepMine()}>Keep mine</Button>
+            <Button size="sm" onClick={() => keepMine(saveState.revision)}>Keep mine</Button>
           </>}
         >
-          {saveState.editedBy} saved a newer version while you were typing. Keeping yours moves theirs to the version history.
+          {saveState.editedBy} replaced the whole document while you were typing, so the two could not be merged. Keeping yours moves theirs to the history.
         </NoticeBar>
       )}
       {preview && (
         <NoticeBar tone="info" actions={<>
           <Button size="sm" variant="secondary" onClick={() => setPreview(null)}>Back to current</Button>
-          <Button size="sm" onClick={() => restoreVersion(preview)}>Restore this version</Button>
+          <Button size="sm" disabled={!canEdit} onClick={() => restoreVersion(preview)}>Restore this version</Button>
         </>}>
           This is how the document looked on {exactTime(preview.editedAt)}.
         </NoticeBar>
@@ -243,16 +354,26 @@ export function Workspace({ initial }: { initial: FullDocument }) {
       <div className="relative flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-y-auto px-3 py-6 sm:px-6">
           {preview && <div className={page}><VersionPreview key={preview.id} version={preview} /></div>}
-          <div className={page} hidden={!!preview}><EditorContent editor={editor} /></div>
-          <p className="no-print mx-auto mt-3 max-w-[816px] px-1 text-[13px] text-subtle">
+          <div hidden={!!preview} className={preview ? undefined : "mx-auto flex max-w-[1056px] justify-center gap-6"}>
+            {editor && <Outline editor={editor} />}
+            <div className={page} onClick={onTextClick}><EditorContent editor={editor} /></div>
+          </div>
+          <p className="no-print mx-auto mt-3 max-w-[816px] px-1 text-center text-[13px] text-subtle">
             {editor && <WordCount editor={editor} />}{doc.importedFrom && ` · Imported from ${doc.importedFrom}`}
           </p>
         </main>
-        {historyOpen && <HistoryPanel key={saver.revision} documentId={doc.id} selected={preview?.id ?? null} onSelect={selectVersion} onClose={closeHistory} />}
+        {panel && tabs.includes(panel) && (
+          <SidePanel tab={panel} tabs={tabs} onTab={openPanel} onClose={() => openPanel(null)}>
+            {panel === "comments" && <CommentList documentId={doc.id} role={canComment ? doc.role : "viewer"} threads={threads} active={activeThread} draftQuote={draftQuote} onThreads={setThreads} onActive={showQuote} onDraftDone={() => setDraftQuote(null)} />}
+            {panel === "activity" && <ActivityList documentId={doc.id} />}
+            {panel === "history" && <HistoryList key={Math.floor(revision / 20)} documentId={doc.id} selected={preview?.id ?? null} onSelect={selectVersion} />}
+          </SidePanel>
+        )}
       </div>
 
+      {editor && canComment && !preview && <SelectionBar editor={editor} canEdit={canEdit} onComment={commentOn} />}
       <input ref={fileInput} type="file" accept=".docx,.md,.txt" hidden aria-label="File to insert" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void insertFile(file); }} />
-      {sharing && <ShareDialog document={doc} onClose={() => setSharing(false)} onChanged={refreshDetails} />}
+      {sharing && <ShareDialog document={doc} onClose={() => setSharing(false)} onChanged={() => attempt(refreshDetails)} />}
     </div>
   );
 }
