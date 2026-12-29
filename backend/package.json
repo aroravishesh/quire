@@ -1,0 +1,41 @@
+{
+  "name": "quire-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quire API: documents, sharing, file import and version history",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "node --watch-path=src src/server.js",
+    "start": "node src/server.js",
+    "seed": "node src/seeders/run.js",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/html": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
+    "express-validator": "^7.3.2",
+    "happy-dom": "^21.0.4",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mammoth": "^1.13.1",
+    "marked": "^16.4.2",
+    "mongoose": "^9.14.1",
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2",
+    "mongodb-memory-server": "^12.1.0",
+    "supertest": "^7.3.2"
+  }
+}
