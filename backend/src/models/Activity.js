@@ -4,7 +4,7 @@ const { ObjectId } = mongoose.Schema.Types;
 
 const TYPES = [
   'created', 'imported', 'copied', 'renamed', 'edited', 'version_restored', 'shared', 'role_changed',
-  'access_removed', 'left', 'owner_changed', 'commented', 'resolved', 'trashed', 'restored',
+  'access_removed', 'left', 'owner_changed', 'status_changed', 'commented', 'resolved', 'trashed', 'restored',
 ];
 
 /** Who did what to a document. Entries are only ever added. */

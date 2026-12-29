@@ -13,6 +13,16 @@ async function logEdit(document, actor) {
   if (!recent) await log(document, actor, 'edited');
 }
 
+/** Text that a spreadsheet will show, and never run as a formula. */
+const cell = (value) => `"${String(value ?? '').replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
+
+/** The whole log, for keeping or for an auditor. */
+async function activityCsv(document) {
+  const found = await Activity.find({ document }).sort({ createdAt: 1, _id: 1 }).populate('actor person', PERSON);
+  const rows = found.map((a) => [a.createdAt.toISOString(), a.actor?.name, a.actor?.email, a.type, a.person?.email, a.detail]);
+  return `${[['Time (UTC)', 'Person', 'Email', 'Action', 'About', 'Detail'], ...rows].map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
+}
+
 async function listActivity(document) {
   const found = await Activity.find({ document }).sort({ createdAt: -1, _id: -1 }).limit(100).populate('actor person', PERSON);
   return found.map((a) => ({
@@ -41,4 +51,4 @@ async function listNotifications(userId) {
 
 const markAllRead = (userId) => Notification.updateMany({ user: userId, readAt: null }, { readAt: new Date() });
 
-module.exports = { listActivity, listNotifications, log, logEdit, markAllRead, notify };
+module.exports = { activityCsv, listActivity, listNotifications, log, logEdit, markAllRead, notify };

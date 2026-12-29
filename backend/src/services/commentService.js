@@ -1,7 +1,7 @@
 const Comment = require('../models/Comment');
 const Document = require('../models/Document');
 const ApiError = require('../utils/ApiError');
-const { assertRole, idOf } = require('./accessService');
+const { assertRole, idOf, roleOf } = require('./accessService');
 const { log, notify } = require('./activityService');
 
 const PERSON = 'name email title color';
@@ -39,8 +39,7 @@ async function add(id, userId, { body, quote = '', parent = null }) {
 
   if (!root) await log(id, userId, 'commented', { detail: body.slice(0, 120) });
   const inThread = root ? await Comment.distinct('author', { $or: [{ _id: root._id }, { parent: root._id }] }) : [];
-  const stillHere = new Set([idOf(doc.owner), ...doc.shares.map((s) => idOf(s.user))]);
-  await notify([doc.owner, ...inThread].filter((u) => stillHere.has(idOf(u))), { actor: userId, document: id, type: 'commented', detail: body.slice(0, 120) });
+  await notify([doc.owner, ...inThread].filter((u) => roleOf(doc, idOf(u))), { actor: userId, document: id, type: 'commented', detail: body.slice(0, 120) });
   return list(id, userId);
 }
 

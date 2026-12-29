@@ -9,15 +9,20 @@ const TOO_LITTLE = {
 
 const idOf = (ref) => String(ref?._id ?? ref);
 
+const isCurrent = (share) => !share.expiresAt || share.expiresAt > new Date();
+
 /** 'owner' | 'editor' | 'commenter' | 'viewer' | null */
 function roleOf(doc, userId) {
   if (idOf(doc.owner) === String(userId)) return 'owner';
-  return doc.shares.find((s) => idOf(s.user) === String(userId))?.role ?? null;
+  return doc.shares.find((s) => idOf(s.user) === String(userId) && isCurrent(s))?.role ?? null;
 }
 
 /** Query conditions, so permission is checked in the same step as the write. */
-const canRead = (userId) => ({ $or: [{ owner: userId }, { 'shares.user': userId }] });
-const canEdit = (userId) => ({ $or: [{ owner: userId }, { shares: { $elemMatch: { user: userId, role: 'editor' } } }] });
+const sharedWith = (userId, share = {}) => ({
+  shares: { $elemMatch: { user: userId, ...share, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } },
+});
+const canRead = (userId) => ({ $or: [{ owner: userId }, sharedWith(userId)] });
+const canEdit = (userId) => ({ $or: [{ owner: userId }, sharedWith(userId, { role: 'editor' })] });
 
 /**
  * Someone without access gets "not found" rather than "forbidden", so document
@@ -30,4 +35,4 @@ function assertRole(doc, userId, needed = 'viewer') {
   return role;
 }
 
-module.exports = { assertRole, canEdit, canRead, idOf, roleOf };
+module.exports = { assertRole, canEdit, canRead, idOf, isCurrent, roleOf, sharedWith };
