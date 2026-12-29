@@ -25,9 +25,9 @@ function RoleSelect({ value, label, onChange }: { value: ShareRole; label: strin
 
 function PersonRow({ person, note, children }: { person: User; note?: string; children: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 py-2">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
       <Avatar person={person} />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 max-sm:basis-[calc(100%-3.5rem)]">
         <span className="block truncate font-semibold">{person.name}</span>
         <span className="block truncate text-[13px] text-subtle">{note ?? person.email}</span>
       </span>

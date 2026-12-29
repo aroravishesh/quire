@@ -5,7 +5,7 @@ import type { Role, Status } from "@/lib/types";
 
 /** Editors move work between draft and review. Approving, and reopening what was approved, is for the owner. */
 export function StatusMenu({ status, role, onChange }: { status: Status; role: Role; onChange: (status: Status) => void }) {
-  const label = <DotLabel dot={STATUS_LOOK[status].dot}>{STATUS_LOOK[status].label}</DotLabel>;
+  const label = <DotLabel dot={STATUS_LOOK[status].dot}><span className="max-md:sr-only">{STATUS_LOOK[status].label}</span></DotLabel>;
   const owner = role === "owner";
   const steps = [
     { label: "Send for review", icon: Send, to: "review" as const, allowed: status === "draft" },
