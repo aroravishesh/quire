@@ -9,6 +9,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { ShareDialog } from "@/components/documents/share-dialog";
 import { LogoMark } from "@/components/layout/logo";
 import { Notifications } from "@/components/layout/notifications";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { UserMenu } from "@/components/layout/user-menu";
 import { AvatarStack } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -351,7 +352,7 @@ export function Workspace({ initial }: { initial: FullDocument }) {
           {doc.role === "owner" ? <Share2 /> : <UsersRound />}<span className="hidden sm:inline">{doc.role === "owner" ? "Share" : "People"}</span>
         </Button>
         <Menu label="More" items={menuItems} trigger={<Ellipsis className="size-[18px]" />} triggerClassName="grid size-9 place-items-center rounded-full text-muted-foreground hover:bg-muted" />
-        <span className="max-sm:hidden"><Notifications /></span>
+        <span className="flex max-sm:hidden"><ThemeToggle /><Notifications /></span>
         <UserMenu compact />
       </header>
 

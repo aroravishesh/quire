@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { Notifications } from "./notifications";
 import { openQuickSearch } from "./quick-search";
+import { ThemeToggle } from "./theme-toggle";
 import { UserMenu } from "./user-menu";
 
 const NAV = [
@@ -84,6 +85,7 @@ export function LibraryShell({ children }: { children: React.ReactNode }) {
             <span className="hidden flex-1 text-left md:block">Find or do anything</span>
             <kbd className="hidden rounded-md border bg-surface px-1.5 text-[11px] md:block">Ctrl K</kbd>
           </button>
+          <ThemeToggle />
           <Notifications />
           <span className="md:hidden"><UserMenu compact /></span>
         </header>
