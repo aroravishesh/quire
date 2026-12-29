@@ -1,5 +1,10 @@
+import Highlight from "@tiptap/extension-highlight";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { TableKit } from "@tiptap/extension-table";
+import TextAlign from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
+import { CommentMarks } from "./comment-marks";
 
 export const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
 
@@ -11,6 +16,12 @@ export const editorExtensions = [
     // It would add an empty line, and so a save, to documents that were only opened.
     trailingNode: false,
   }),
+  Highlight,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  TableKit,
+  TextAlign.configure({ types: ["heading", "paragraph"] }),
+  CommentMarks,
   Placeholder.configure({ placeholder: "Start writing, or import a file from the menu above…" }),
 ];
 
