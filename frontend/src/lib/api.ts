@@ -49,6 +49,7 @@ export type Sort = "recent" | "title";
 const doc = (id: string) => `/documents/${encodeURIComponent(id)}`;
 
 export const api = {
+  signup: (name: string, email: string, password: string) => request<{ user: User }>("POST", "/auth/signup", { name, email, password }),
   login: (email: string, password: string) => request<{ user: User }>("POST", "/auth/login", { email, password }),
   logout: () => request<void>("POST", "/auth/logout"),
   logoutEverywhere: () => request<void>("POST", "/auth/logout-everywhere"),
