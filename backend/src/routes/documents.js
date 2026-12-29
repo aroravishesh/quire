@@ -5,6 +5,8 @@ const config = require('../config');
 const { requireUser } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { ROLES } = require('../models/Document');
+const { listActivity } = require('../services/activityService');
+const comments = require('../services/commentService');
 const documents = require('../services/documentService');
 const { convertFile } = require('../services/importService');
 const ApiError = require('../utils/ApiError');
@@ -22,11 +24,13 @@ router.use(requireUser);
 router.get(
   '/',
   validate(
-    query('view').optional().isIn(['all', 'owned', 'shared', 'trash']).withMessage('Unknown list.'),
+    query('view').optional().isIn(['all', 'owned', 'shared', 'starred', 'trash']).withMessage('Unknown list.'),
     query('q').optional().isString().trim().isLength({ max: 100 }).withMessage('Search for up to 100 characters.'),
   ),
   asyncHandler(async (req, res) => res.json({ documents: await documents.list(req.user._id, { view: req.query.view, q: req.query.q }) })),
 );
+
+router.get('/overview', asyncHandler(async (req, res) => res.json(await documents.overview(req.user._id))));
 
 router.post('/', validate(title().optional()), asyncHandler(async (req, res) => {
   const document = await documents.create(req.user._id, { title: req.body.title, content: req.body.content });
@@ -52,9 +56,17 @@ router.get('/:id', validate(id('id')), asyncHandler(async (req, res) => {
   res.json({ document: await documents.get(req.params.id, req.user._id) });
 }));
 
-/** Cheap check the editor polls to notice other people's saves and access changes. */
-router.get('/:id/status', validate(id('id')), asyncHandler(async (req, res) => {
-  res.json(await documents.status(req.params.id, req.user._id));
+router.post('/:id/check-in', validate(id('id')), asyncHandler(async (req, res) => {
+  res.json(await documents.checkIn(req.params.id, req.user._id));
+}));
+
+router.post('/:id/copy', validate(id('id')), asyncHandler(async (req, res) => {
+  res.status(201).json({ document: await documents.copy(req.params.id, req.user._id) });
+}));
+
+router.put('/:id/star', validate(id('id'), body('starred').isBoolean({ strict: true })), asyncHandler(async (req, res) => {
+  await documents.setStar(req.params.id, req.user._id, req.body.starred);
+  res.status(204).end();
 }));
 
 router.patch('/:id/title', validate(id('id'), title()), asyncHandler(async (req, res) => {
@@ -85,7 +97,7 @@ router.put(
   validate(
     id('id'),
     body('email').isString().trim().toLowerCase().isEmail().withMessage('Enter a valid email address.'),
-    body('role').isIn(ROLES).withMessage('Choose "Can view" or "Can edit".'),
+    body('role').isIn(ROLES).withMessage('Choose "Can view", "Can comment" or "Can edit".'),
   ),
   asyncHandler(async (req, res) => res.json({ document: await documents.share(req.params.id, req.user._id, req.body) })),
 );
@@ -93,6 +105,42 @@ router.put(
 router.delete('/:id/shares/:userId', validate(id('id'), id('userId')), asyncHandler(async (req, res) => {
   await documents.unshare(req.params.id, req.user._id, req.params.userId);
   res.status(204).end();
+}));
+
+router.put('/:id/owner', validate(id('id'), body('userId').isMongoId().withMessage('Choose a person.')), asyncHandler(async (req, res) => {
+  res.json({ document: await documents.transfer(req.params.id, req.user._id, req.body.userId) });
+}));
+
+/** The audit trail names everyone involved, so it is for people who can edit. */
+router.get('/:id/activity', validate(id('id')), asyncHandler(async (req, res) => {
+  await documents.load(req.params.id, req.user._id, 'editor');
+  res.json({ activity: await listActivity(req.params.id) });
+}));
+
+router.get('/:id/comments', validate(id('id')), asyncHandler(async (req, res) => {
+  res.json({ comments: await comments.list(req.params.id, req.user._id) });
+}));
+
+router.post(
+  '/:id/comments',
+  validate(
+    id('id'),
+    body('body').isString().trim().isLength({ min: 1, max: 2000 }).withMessage('Write a comment of up to 2,000 characters.'),
+    body('quote').optional().isString().trim().isLength({ max: 200 }).withMessage('Select a shorter piece of text.'),
+    body('parent').optional().isMongoId().withMessage('This comment no longer exists.'),
+  ),
+  asyncHandler(async (req, res) => {
+    const { body: text, quote, parent } = req.body;
+    res.status(201).json({ comments: await comments.add(req.params.id, req.user._id, { body: text, quote, parent }) });
+  }),
+);
+
+router.put('/:id/comments/:commentId/resolved', validate(id('id'), id('commentId'), body('resolved').isBoolean({ strict: true })), asyncHandler(async (req, res) => {
+  res.json({ comments: await comments.setResolved(req.params.id, req.user._id, req.params.commentId, req.body.resolved) });
+}));
+
+router.delete('/:id/comments/:commentId', validate(id('id'), id('commentId')), asyncHandler(async (req, res) => {
+  res.json({ comments: await comments.remove(req.params.id, req.user._id, req.params.commentId) });
 }));
 
 router.get('/:id/versions', validate(id('id')), asyncHandler(async (req, res) => {

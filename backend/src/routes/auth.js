@@ -6,6 +6,7 @@ const config = require('../config');
 const { endSession, requireUser, startSession } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const User = require('../models/User');
+const { listNotifications, markAllRead } = require('../services/activityService');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -49,6 +50,15 @@ router.get('/me', requireUser, (req, res) => res.json({ user: req.user.toPublic(
 router.get('/people', requireUser, asyncHandler(async (req, res) => {
   const users = await User.find({ _id: { $ne: req.user._id } }).sort({ name: 1 }).limit(100);
   res.json({ people: users.map((u) => u.toPublic()) });
+}));
+
+router.get('/notifications', requireUser, asyncHandler(async (req, res) => {
+  res.json({ notifications: await listNotifications(req.user._id) });
+}));
+
+router.post('/notifications/read', requireUser, asyncHandler(async (req, res) => {
+  await markAllRead(req.user._id);
+  res.status(204).end();
 }));
 
 module.exports = router;
