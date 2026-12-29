@@ -25,7 +25,7 @@ export function PaperCanvas({ className, lift }: { className?: string; /** Moves
 
   return (
     <div aria-hidden className={cn("pointer-events-none", className)}>
-      {state === "failed" ? <SheetLines className="ml-auto h-full" /> : <canvas ref={canvas} className={cn("size-full transition-opacity duration-1000", state === "ready" ? "opacity-100" : "opacity-0")} />}
+      {state === "failed" ? <SheetLines className="ml-auto h-full" /> : <canvas ref={canvas} className={cn("absolute inset-0 size-full transition-opacity duration-1000", state === "ready" ? "opacity-100" : "opacity-0")} />}
     </div>
   );
 }
