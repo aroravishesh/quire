@@ -42,7 +42,9 @@ async function sync(id, userId, { version, clientId, steps = [], cursor }) {
     doc = await load(id);
   }
   const role = assertRole(doc, userId);
-  const changes = changesSince(doc, version);
+  // A very large batch is not kept for others, but its sender still needs to hear that it was saved.
+  const later = changesSince(doc, accepted ? version + steps.length : version);
+  const changes = accepted && later ? [{ steps, clientId }, ...later] : later;
   const [here, comments] = await Promise.all([others(doc, userId, cursor), commentStamp(id)]);
   return {
     accepted, changes: changes ?? [], resync: !changes,

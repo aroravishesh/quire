@@ -43,6 +43,13 @@ test('sending the same operations twice saves them once', async () => {
   assert.equal(await textOf(people.maya, id), 'xfirst');
 });
 
+test('a very large paste is confirmed to its sender, and others reload', async () => {
+  const id = await sharedDoc();
+  const mine = (await sync(people.maya, id, 1, [insert(1, 'x'.repeat(60_000))]).expect(200)).body;
+  assert.deepEqual([mine.accepted, mine.resync, mine.changes.length, mine.changes[0].clientId], [true, false, 1, 'client-maya']);
+  assert.equal((await sync(people.arjun, id, 1, [], 'client-arjun').expect(200)).body.resync, true);
+});
+
 test('many people saving at the same moment: one is saved, none is lost silently', async () => {
   const id = await sharedDoc();
   const replies = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((t) => sync(people.maya, id, 1, [insert(1, t)], `client-${t}-long`)));
