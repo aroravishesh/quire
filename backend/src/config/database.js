@@ -13,4 +13,4 @@ function connect(uri = config.mongoUri) {
   return connecting;
 }
 
-module.exports = { connect, disconnect: () => mongoose.disconnect(), isConnected: () => mongoose.connection.readyState === 1 };
+module.exports = { connect, disconnect: () => mongoose.disconnect() };
