@@ -10,6 +10,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    // Opening focuses the first button, which is Close. People came to type.
+    dialog?.querySelector<HTMLElement>("input, textarea")?.focus();
     return () => dialog?.close();
   }, []);
   return (
