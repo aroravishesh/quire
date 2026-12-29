@@ -1,26 +1,15 @@
 const bcrypt = require('bcryptjs');
 const { Router } = require('express');
-const { rateLimit } = require('express-rate-limit');
 const { body } = require('express-validator');
-const config = require('../config');
 const { endSession, requireUser, startSession } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const User = require('../models/User');
 const { listNotifications, markAllRead } = require('../services/activityService');
+const { assertMayTry, countFailure, forgetFailures } = require('../services/loginLimit');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 
 const router = Router();
-
-/** Only failed attempts count, per account: requests arrive through the web app's proxy, so IPs are shared. */
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  skipSuccessfulRequests: true,
-  skip: () => config.env === 'test',
-  keyGenerator: (req) => String(req.body.email),
-  handler: (req, res, next) => next(new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait 15 minutes and try again.')),
-});
 
 router.post(
   '/login',
@@ -28,12 +17,15 @@ router.post(
     body('email').isString().trim().toLowerCase().isEmail().withMessage('Enter a valid email address.'),
     body('password').isString().isLength({ min: 1, max: 200 }).withMessage('Enter your password.'),
   ),
-  loginLimiter,
   asyncHandler(async (req, res) => {
-    const user = await User.findOne({ email: req.body.email }).select('+passwordHash');
-    if (!user || !(await bcrypt.compare(req.body.password, user.passwordHash))) {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email }).select('+passwordHash');
+    if (!user?.demo) await assertMayTry(email);
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+      await countFailure(email);
       throw new ApiError(401, 'BAD_CREDENTIALS', 'That email and password do not match.');
     }
+    await forgetFailures(email);
     startSession(res, user);
     res.json({ user: user.toPublic() });
   }),

@@ -86,7 +86,7 @@ Say the plain thing first.
 async function seed() {
   if (await User.exists({ email: PEOPLE[0].email })) return false;
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const users = await User.create(PEOPLE.map((p) => ({ ...p, passwordHash })));
+  const users = await User.create(PEOPLE.map((p) => ({ ...p, passwordHash, demo: true })));
   const documents = await Document.create(DOCUMENTS.map(({ title, body, owner, shares, hoursAgo }) => ({
     title,
     ...parseContent(generateJSON(marked.parse(body, { async: false }), extensions)),
