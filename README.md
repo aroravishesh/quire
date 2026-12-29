@@ -25,8 +25,8 @@
 | ![An approved document](docs/screenshots/06-approved-activity.png) | ![The share dialog](docs/screenshots/04-share.png) |
 | **Version history** | **Quick search** |
 | ![Looking at an earlier version](docs/screenshots/09-history.png) | ![Quick search](docs/screenshots/07-quick-search.png) |
-| **Dark theme** | **Sign in** |
-| ![The editor in dark theme](docs/screenshots/11-dark.png) | ![The sign-in page](docs/screenshots/01-sign-in.png) |
+| **Dark theme** | **Create an account** |
+| ![The editor in dark theme](docs/screenshots/11-dark.png) | ![The sign-up page](docs/screenshots/12-sign-up.png) |
 
 ## Run it
 
