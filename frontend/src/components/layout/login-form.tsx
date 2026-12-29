@@ -11,7 +11,7 @@ export function LoginForm() {
   const { enter, busy, error } = useEnter();
   return (
     <>
-      <h2 className="mt-8 text-3xl font-bold tracking-tight">Welcome back</h2>
+      <h2 className="mt-8 text-3xl font-bold tracking-tight lg:mt-0">Welcome back</h2>
       <SwitchForm question="New to Quire?" action="Create an account" href="/signup" />
       <form
         className="mt-6 space-y-4"

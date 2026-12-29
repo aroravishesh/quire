@@ -8,7 +8,7 @@ export function SignupForm() {
   const { enter, busy, error } = useEnter();
   return (
     <>
-      <h2 className="mt-10 text-3xl font-bold tracking-tight">Create your account</h2>
+      <h2 className="mt-8 text-3xl font-bold tracking-tight lg:mt-0">Create your account</h2>
       <SwitchForm question="Already have one?" action="Sign in" href="/login" />
       <form
         className="mt-7 space-y-4"
