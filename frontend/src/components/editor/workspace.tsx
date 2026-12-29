@@ -14,7 +14,7 @@ import { AvatarStack } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { RoleBadge } from "@/components/ui/role-badge";
-import { api, messageOf } from "@/lib/api";
+import { api, ApiError, messageOf } from "@/lib/api";
 import { commentMeta, findQuote } from "@/lib/comment-marks";
 import { Collaboration, cursorMeta, mergeChanges, RemoteCursors, replaceDocument, unsentSteps, versionOf } from "@/lib/collaboration";
 import { editorExtensions } from "@/lib/editor-extensions";
@@ -38,7 +38,14 @@ import { Toolbar } from "./toolbar";
 const TOGETHER_MS = 1000;
 const ALONE_MS = 5000;
 const NOBODY: Person[] = [];
+const UNSENT = "Some of your text is not saved yet. Sort that out first.";
 const page = "print-page mx-auto min-h-[70vh] w-full max-w-[816px] rounded-3xl border bg-surface px-6 py-10 shadow-card sm:px-16 sm:py-14";
+
+/** Unsent text is never thrown away: it becomes a private document of its own. */
+async function keepCopy(title: string, content: FullDocument["content"]) {
+  const { document: copy } = await api.create({ title: `My unsaved text from ${title}`.slice(0, 200), content });
+  toast(`Your text was kept in “${copy.title}”.`);
+}
 
 function VersionPreview({ version }: { version: Version }) {
   const editor = useEditor({
@@ -95,6 +102,7 @@ export function Workspace({ initial }: { initial: FullDocument }) {
   const [revision, setRevision] = useState(initial.revision);
   const commentStamp = useRef("");
   const hereRef = useRef(0);
+  const titleRef = useRef(initial.title);
   const [preview, setPreview] = useState<Version | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [clientId] = useState(() => crypto.randomUUID());
@@ -121,7 +129,10 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     const quotes = threads.filter((t) => t.quote && !t.resolvedAt).map(({ id, quote }) => ({ id, quote }));
     editor.view.dispatch(editor.state.tr.setMeta(...commentMeta(quotes, activeThread)));
   }, [editor, threads, activeThread]);
-  useEffect(() => { document.title = `${doc.title} · Quire`; }, [doc.title]);
+  useEffect(() => {
+    document.title = `${doc.title} · Quire`;
+    titleRef.current = doc.title;
+  }, [doc.title]);
 
   /** Shows what the server has, in place of what is on screen. */
   const show = useCallback((next: FullDocument) => {
@@ -174,9 +185,26 @@ export function Workspace({ initial }: { initial: FullDocument }) {
         }
       },
       onReply: (reply) => { if (!detached) onReply(reply); },
-      onState: (next) => { if (!detached) setSaveState(next); },
+      onState: (next) => {
+        if (!detached) setSaveState(next);
+        else settle();
+      },
     });
     syncerRef.current = syncer;
+
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (syncer.isClean) return;
+      void syncer.flush();
+      e.preventDefault();
+    };
+    /** After leaving the page: keep warning about closing the tab until nothing is at risk. */
+    let settled = false;
+    function settle() {
+      if (settled || !detached || (!syncer.isClean && !syncer.isStuck)) return;
+      settled = true;
+      window.removeEventListener("beforeunload", onLeave);
+      if (unsentSteps(detached)) keepCopy(titleRef.current, detached.doc.toJSON()).catch((e) => toastError(`Your last changes could not be kept. ${messageOf(e)}`));
+    }
 
     let last = 0;
     const check = () => {
@@ -185,11 +213,6 @@ export function Workspace({ initial }: { initial: FullDocument }) {
       void syncer.sync();
     };
     const timer = setInterval(() => { if (Date.now() - last >= (hereRef.current ? TOGETHER_MS : ALONE_MS) - 50) check(); }, TOGETHER_MS);
-    const onLeave = (e: BeforeUnloadEvent) => {
-      if (syncer.isClean) return;
-      void syncer.flush();
-      e.preventDefault();
-    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); void syncer.flush(); }
     };
@@ -200,10 +223,9 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", check);
-      window.removeEventListener("beforeunload", onLeave);
       window.removeEventListener("keydown", onKey);
       detached = editor.state;
-      void syncer.flush();
+      void syncer.flush().then(settle);
       if (syncerRef.current === syncer) syncerRef.current = null;
     };
   }, [editor, initial.id, clientId, show]);
@@ -213,7 +235,7 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(...cursorMeta(here)));
   }, [editor, here]);
 
-  const flush = async () => syncerRef.current?.flush();
+  const flush = async () => (await syncerRef.current?.flush()) ?? true;
 
   async function attempt(work: () => Promise<void>) {
     try { await work(); } catch (e) { toastError(messageOf(e)); }
@@ -224,22 +246,35 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     setDoc((d) => ({ ...d, title: next.title }));
   });
   const setStatus = (status: Status) => attempt(async () => {
-    await flush();
-    show((await api.setStatus(doc.id, status)).document);
+    if (!(await flush())) return toastError(UNSENT);
+    const { document: next } = await api.setStatus(doc.id, status);
+    setDoc((d) => ({ ...next, content: d.content }));
   });
   const keepMine = (theirs: number) => attempt(async () => {
     if (!editor) return;
-    await api.overwrite(doc.id, editor.getJSON(), theirs);
+    // They may still be typing, so take the latest revision each time.
+    for (let base = theirs, tries = 0; ; tries++) {
+      try {
+        await api.overwrite(doc.id, editor.getJSON(), base);
+        break;
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== "REVISION_CONFLICT" || !e.details?.revision || tries === 4) throw e;
+        base = e.details.revision;
+      }
+    }
     show((await api.get(doc.id)).document);
   });
-  const loadTheirs = () => attempt(async () => show((await api.get(doc.id)).document));
+  const useTheirs = () => attempt(async () => {
+    if (editor) await keepCopy(doc.title, editor.getJSON());
+    show((await api.get(doc.id)).document);
+  });
   const insertFile = (file: File) => attempt(async () => {
     const { content, warnings } = await api.convertFile(file);
     editor?.chain().focus().insertContent(content.content ?? []).run();
     toast(warnings.length ? `Inserted ${file.name}, but ${warnings.join(" and ")}.` : `Inserted ${file.name}.`);
   });
   const moveToTrash = () => attempt(async () => {
-    await flush();
+    if (!(await flush())) return toastError(UNSENT);
     await api.trash(doc.id);
     router.push("/");
     toast("Moved to the trash.", { label: "Undo", run: () => void attempt(async () => { await api.restore(doc.id); router.push(`/d/${doc.id}`); }) });
@@ -264,14 +299,14 @@ export function Workspace({ initial }: { initial: FullDocument }) {
     setPanel("comments");
   }
   const makeCopy = () => attempt(async () => {
-    await flush();
+    if (!(await flush())) return toastError(UNSENT);
     const { document: next } = await api.copy(doc.id);
     router.push(`/d/${next.id}`);
     toast("This is your own copy. Nobody else can see it yet.");
   });
   const selectVersion = (id: string | null) => attempt(async () => setPreview(id ? (await api.version(doc.id, id)).version : null));
   const restoreVersion = (version: Version) => attempt(async () => {
-    await flush();
+    if (!(await flush())) return toastError(UNSENT);
     show((await api.restoreVersion(doc.id, version.id, editor ? versionOf(editor.state) : revision)).document);
     setPreview(null);
     toast("Restored. The version it replaced is in the history.");
@@ -296,8 +331,8 @@ export function Workspace({ initial }: { initial: FullDocument }) {
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <div className="min-w-0"><TitleInput title={doc.title} readOnly={!canEdit} onRename={rename} /></div>
-          {canEdit ? <SaveStatus state={saveState} onRetry={() => void flush()} /> : <RoleBadge role={doc.role} />}
-          <span className="max-md:hidden">
+          {canEdit ? <SaveStatus state={saveState} onRetry={() => void flush()} /> : <span className="max-md:hidden"><RoleBadge role={doc.role} /></span>}
+          <span className="shrink-0">
             <StatusMenu status={doc.status} role={canComment ? doc.role : "viewer"} onChange={setStatus} />
           </span>
         </div>
@@ -335,11 +370,11 @@ export function Workspace({ initial }: { initial: FullDocument }) {
         <NoticeBar
           tone="warning"
           actions={<>
-            <Button size="sm" variant="secondary" onClick={loadTheirs}>Use theirs</Button>
+            <Button size="sm" variant="secondary" onClick={useTheirs}>Use theirs</Button>
             <Button size="sm" onClick={() => keepMine(saveState.revision)}>Keep mine</Button>
           </>}
         >
-          {saveState.editedBy} replaced the whole document while you were typing, so the two could not be merged. Keeping yours moves theirs to the history.
+          {saveState.editedBy} replaced the whole document while you were typing, so the two could not be merged. Keep yours and theirs goes to the history, or use theirs and yours becomes a separate document.
         </NoticeBar>
       )}
       {preview && (

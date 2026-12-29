@@ -16,7 +16,8 @@ flowchart TD
   H -- No --> J{Any unsent text?}
   J -- No --> K[Load the document again]
   J -- Yes --> L[Ask: use theirs or keep mine]
-  L --> M[The other version goes to the history]
+  L -- Mine --> M[Theirs goes to the history]
+  L -- Theirs --> N[Mine becomes a document of its own]
 ```
 
 ## Deciding who can do what

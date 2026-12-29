@@ -98,7 +98,7 @@ Three things keep it safe:
 
 - **Sending twice is harmless.** If an answer is lost, the editor sends again. The revision has moved on, so nothing is saved twice, and the editor recognises its own operations when they come back.
 - **Content and operations cannot disagree.** The latest operations are stored inside the document, so both change in one write.
-- **Nothing is dropped silently.** If an editor missed more than the API still keeps, it loads the document again. If it also has unsent text, the person chooses which version to keep, and the other stays in the history.
+- **Nothing is dropped silently.** If an editor missed more than the API still keeps, it loads the document again. If it also has unsent text, the person chooses which version to keep. Theirs stays in the history, and yours becomes a document of its own.
 
 ## Decisions
 
