@@ -1,11 +1,23 @@
 const path = require('path');
 const mammoth = require('mammoth');
-const { marked } = require('marked');
+const { Marked } = require('marked');
 const { generateJSON } = require('@tiptap/html/server');
 const ApiError = require('../utils/ApiError');
 const { EMPTY, extensions, parseContent } = require('./contentService');
 
 const SUPPORTED = ['.txt', '.md', '.docx'];
+
+/** Writes checklists the way the editor reads them. */
+const markdown = new Marked({
+  gfm: true,
+  renderer: {
+    list(token) {
+      if (token.ordered || !token.items.length || !token.items.every((i) => i.task)) return false;
+      const items = token.items.map((i) => `<li data-type="taskItem" data-checked="${!!i.checked}">${this.parser.parse(i.tokens, !!i.loose).replace(/<input[^>]*>/g, '')}</li>`);
+      return `<ul data-type="taskList">${items.join('')}</ul>`;
+    },
+  },
+});
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -45,7 +57,6 @@ function findLosses(html) {
   const warnings = [];
   const images = (html.match(/<img\b/gi) || []).length;
   if (images) warnings.push(`${images} image${images === 1 ? ' was' : 's were'} left out`);
-  if (/<table\b/i.test(html)) warnings.push('tables were turned into plain paragraphs');
   return warnings;
 }
 
@@ -61,7 +72,7 @@ async function convertFile(file) {
   if (ext === '.docx') html = await docxToHtml(file.buffer);
   else {
     const text = decodeText(file.buffer);
-    html = ext === '.md' ? marked.parse(text, { async: false, gfm: true }) : textToHtml(text);
+    html = ext === '.md' ? markdown.parse(text) : textToHtml(text);
   }
 
   const warnings = findLosses(html);

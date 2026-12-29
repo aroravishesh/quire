@@ -1,4 +1,8 @@
 const { getSchema } = require('@tiptap/core');
+const Highlight = require('@tiptap/extension-highlight').default;
+const { TaskItem, TaskList } = require('@tiptap/extension-list');
+const { TableKit } = require('@tiptap/extension-table');
+const TextAlign = require('@tiptap/extension-text-align').default;
 const StarterKit = require('@tiptap/starter-kit').default;
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
@@ -14,10 +18,36 @@ const extensions = [
     // Imported links that point nowhere useful (relative paths, scripts) become plain text.
     link: { isAllowedUri: (uri) => SAFE_LINK.test(uri ?? '') },
   }),
+  Highlight,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  TableKit,
+  TextAlign.configure({ types: ['heading', 'paragraph'] }),
 ];
 const schema = getSchema(extensions);
 
 const EMPTY = { type: 'doc', content: [{ type: 'paragraph' }] };
+const isSpan = (n) => Number.isInteger(n) && n >= 1 && n <= 100;
+
+/** The schema checks which attributes exist; this checks that their values are ones the editor writes. */
+function assertAttributes({ type, attrs }) {
+  const ok = {
+    heading: () => HEADING_LEVELS.includes(attrs.level),
+    taskItem: () => typeof attrs.checked === 'boolean',
+    tableCell: () => isSpan(attrs.colspan) && isSpan(attrs.rowspan) && (attrs.colwidth === null || (Array.isArray(attrs.colwidth) && attrs.colwidth.every((w) => w === null || Number.isFinite(w)))),
+  };
+  ok.tableHeader = ok.tableCell;
+  if (ok[type.name] && !ok[type.name]()) throw new Error(`bad ${type.name}`);
+  if (attrs.textAlign && !['left', 'center', 'right', 'justify'].includes(attrs.textAlign)) throw new Error('bad alignment');
+}
+
+/** Leaves out attributes that have no value, which is most of them. */
+const compact = (key, value) => {
+  if (key !== 'attrs') return value;
+  const set = Object.entries(value).filter(([, v]) => v !== null);
+  return set.length ? Object.fromEntries(set) : undefined;
+};
+
 /**
  * Checks content against the editor's own schema, so nothing that the editor
  * could not have written is ever stored (unknown nodes, script links, broken structure).
@@ -34,7 +64,7 @@ function parseContent(input) {
     doc = schema.nodeFromJSON(input);
     doc.check();
     doc.descendants((node) => {
-      if (node.type.name === 'heading' && !HEADING_LEVELS.includes(node.attrs.level)) throw new Error('heading level');
+      assertAttributes(node);
       for (const mark of node.marks) {
         if (mark.type.name === 'link' && !SAFE_LINK.test(mark.attrs.href)) throw new Error('unsafe link');
       }
@@ -43,7 +73,7 @@ function parseContent(input) {
     throw ApiError.badRequest('The document content is not in a format we can read.', 'INVALID_CONTENT');
   }
   return {
-    content: JSON.parse(JSON.stringify(doc.toJSON())),
+    content: JSON.parse(JSON.stringify(doc.toJSON(), compact)),
     text: doc.textBetween(0, doc.content.size, '\n', ' ').trim(),
   };
 }

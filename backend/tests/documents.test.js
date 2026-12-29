@@ -21,7 +21,7 @@ test('content the editor could not have written is rejected', async () => {
   const link = (href) => doc(paragraph({ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href } }] }));
   const send = (content) => people.maya.put(`/api/documents/${id}/content`).send({ baseRevision: 1, content });
 
-  for (const bad of [null, 'text', { type: 'paragraph' }, doc({ type: 'script' }), doc(text('loose')), link('javascript:alert(1)'), doc({ type: 'heading', attrs: { level: 9 } })]) {
+  for (const bad of [null, 'text', { type: 'paragraph' }, doc({ type: 'script' }), doc(text('loose')), link('javascript:alert(1)'), doc({ type: 'heading', attrs: { level: 9 } }), doc({ type: 'paragraph', attrs: { textAlign: 'left;color:red' } })]) {
     assert.equal((await send(bad).expect(400)).body.error.code, 'INVALID_CONTENT');
   }
   await send(link('https://example.com')).expect(200);

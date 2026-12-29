@@ -24,6 +24,13 @@ test('markdown becomes a formatted document named after the file', async () => {
   assert.deepEqual(content.content[1].content[1], { type: 'text', text: 'bold', marks: [{ type: 'bold' }] });
 });
 
+test('markdown checklists stay checklists', async () => {
+  const { body } = await upload('todo.md', '- [x] done\n- [ ] not yet').expect(201);
+  const [list] = body.document.content.content;
+  assert.equal(list.type, 'taskList');
+  assert.deepEqual(list.content.map((i) => [i.attrs.checked, i.content[0].content[0].text.trim()]), [[true, 'done'], [false, 'not yet']]);
+});
+
 test('plain text keeps its paragraphs, and HTML in it stays text', async () => {
   const { body } = await upload('a.txt', 'one\ntwo\n\n<b>three</b>').expect(201);
   const [first, second] = body.document.content.content;
@@ -41,7 +48,8 @@ test('Word files keep bold and underline', async () => {
 
 test('what an import cannot keep is reported, and scripts never get through', async () => {
   const { body } = await upload('x.md', '![pic](a.png)\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n| a |\n|---|\n| b |').expect(201);
-  assert.equal(body.warnings.length, 2);
+  assert.deepEqual(body.warnings, ['1 image was left out']);
+  assert.equal(body.document.content.content.at(-1).type, 'table');
   assert.ok(!JSON.stringify(body.document.content).includes('javascript:'));
   assert.ok(!JSON.stringify(body.document.content).includes('"script"'));
 });
