@@ -78,7 +78,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         {found.map(row)}
         {actions.length > 0 && <p className="px-3 pt-3 pb-1 text-xs font-semibold text-subtle">Actions</p>}
         {actions.map((a, i) => row(a, found.length + i))}
-        {!entries.length && <p className="px-3 py-8 text-center text-subtle">Nothing matches “{query}”</p>}
+        {!entries.length && <p className="px-3 py-8 text-center text-subtle">{results.for === query.trim() ? `Nothing matches “${query}”` : "Searching…"}</p>}
       </div>
     </dialog>
   );
