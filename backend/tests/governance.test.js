@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const request = require('supertest');
 const { app, createDoc, save, setup, shareWith } = require('./helpers');
 const Document = require('../src/models/Document');
+const User = require('../src/models/User');
 const { DEMO_PASSWORD } = require('../src/seeders/seed');
 
 const people = setup();
@@ -77,4 +78,43 @@ test('signing out everywhere ends sessions on other devices', async () => {
   await laptop.post('/api/auth/logout-everywhere').expect(204);
   await phone.get('/api/auth/me').expect(401);
   await (await signIn()).get('/api/auth/me').expect(200);
+});
+
+test('choosing a role for someone whose access ended gives it back', async () => {
+  const { id } = await createDoc(people.maya);
+  await shareWith(people.maya, id, 'arjun', 'viewer').expect(200);
+  await Document.updateOne({ _id: id }, { 'shares.0.expiresAt': new Date(Date.now() - 1000) });
+  await people.arjun.get(`/api/documents/${id}`).expect(404);
+  await shareWith(people.maya, id, 'arjun', 'editor').expect(200);
+  await people.arjun.get(`/api/documents/${id}`).expect(200);
+});
+
+test('handing over a document does not undo someone leaving at the same moment', async () => {
+  await people.lena.post('/api/auth/login').send({ email: 'lena@quire.demo', password: DEMO_PASSWORD }).expect(200);
+  const [arjun, lena] = await Promise.all([people.arjun, people.lena].map(async (a) => (await a.get('/api/auth/me')).body.user.id));
+  for (let i = 0; i < 15; i++) {
+    const { id } = await createDoc(people.maya);
+    await shareWith(people.maya, id, 'arjun', 'editor').expect(200);
+    await shareWith(people.maya, id, 'lena', 'editor').expect(200);
+    await Promise.all([
+      people.maya.put(`/api/documents/${id}/owner`).send({ userId: arjun }).expect(200),
+      people.lena.delete(`/api/documents/${id}/shares/${lena}`).expect(204),
+    ]);
+    await people.lena.get(`/api/documents/${id}`).expect(404);
+  }
+});
+
+test('a role or status must be a plain word', async () => {
+  const { id } = await createDoc(people.maya);
+  await setStatus(people.maya, id, ['approved']).expect(400);
+  await shareWith(people.maya, id, 'arjun', ['editor']).expect(400);
+});
+
+test('repeated wrong passwords lock an ordinary account for a while, but never a demo account', async () => {
+  const { passwordHash } = await User.findOne({ email: 'lena@quire.demo' }).select('+passwordHash');
+  await User.create({ name: 'Real Person', email: 'real@quire.demo', passwordHash });
+  const tryAs = (email, password) => request(app).post('/api/auth/login').send({ email, password });
+  for (let i = 0; i < 20; i++) await Promise.all(['real', 'maya'].map((n) => tryAs(`${n}@quire.demo`, 'wrong').expect(401)));
+  await tryAs('real@quire.demo', DEMO_PASSWORD).expect(429);
+  await tryAs('maya@quire.demo', DEMO_PASSWORD).expect(200);
 });

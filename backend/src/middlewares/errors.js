@@ -13,6 +13,7 @@ function toApiError(err) {
   }
   if (err.type === 'entity.too.large') return new ApiError(413, 'CONTENT_TOO_LARGE', 'This document is too long to save. Try splitting it into two.');
   if (err.type === 'entity.parse.failed') return ApiError.badRequest('The request was not valid JSON.');
+  if (err.status === 400) return ApiError.badRequest('That request does not look right.');
   return null;
 }
 

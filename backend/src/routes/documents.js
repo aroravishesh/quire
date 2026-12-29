@@ -14,7 +14,10 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadBytes, files: 1 }, defParamCharset: 'utf8' }).single('file');
+const receive = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadBytes, files: 1 }, defParamCharset: 'utf8' }).single('file');
+
+/** A broken upload is the sender's problem, not ours. */
+const upload = (req, res, next) => receive(req, res, (err) => next(err && !(err instanceof multer.MulterError) ? ApiError.badRequest('The upload did not arrive in one piece. Please try again.', 'BAD_UPLOAD') : err));
 
 const id = (name) => param(name).isMongoId().withMessage('That link does not look right.');
 const title = () => body('title').isString().isLength({ max: 200 }).withMessage('Titles can be up to 200 characters.');
@@ -25,9 +28,9 @@ router.use(requireUser);
 router.get(
   '/',
   validate(
-    query('view').optional().isIn(['all', 'owned', 'shared', 'starred', 'trash']).withMessage('Unknown list.'),
+    query('view').optional().isString().isIn(['all', 'owned', 'shared', 'starred', 'trash']).withMessage('Unknown list.'),
     query('q').optional().isString().trim().isLength({ max: 100 }).withMessage('Search for up to 100 characters.'),
-    query('sort').optional().isIn(['recent', 'title']).withMessage('Unknown order.'),
+    query('sort').optional().isString().isIn(['recent', 'title']).withMessage('Unknown order.'),
     query('page').optional().isInt({ min: 0, max: 1000 }).withMessage('Unknown page.').toInt(),
   ),
   asyncHandler(async (req, res) => {
@@ -113,7 +116,7 @@ router.put(
   validate(
     id('id'),
     body('email').isString().trim().toLowerCase().isEmail().withMessage('Enter a valid email address.'),
-    body('role').isIn(ROLES).withMessage('Choose "Can view", "Can comment" or "Can edit".'),
+    body('role').isString().isIn(ROLES).withMessage('Choose "Can view", "Can comment" or "Can edit".'),
     body('expiresAt').optional({ values: 'null' }).isISO8601().withMessage('Choose a valid date.').bail()
       .custom((date) => new Date(date) > new Date()).withMessage('Choose a date in the future.'),
   ),
@@ -140,7 +143,7 @@ router.get('/:id/activity.csv', validate(id('id')), asyncHandler(async (req, res
   res.attachment('activity.csv').type('text/csv').send(await activityCsv(req.params.id));
 }));
 
-router.put('/:id/status', validate(id('id'), body('status').isIn(STATUSES).withMessage('Unknown status.')), asyncHandler(async (req, res) => {
+router.put('/:id/status', validate(id('id'), body('status').isString().isIn(STATUSES).withMessage('Unknown status.')), asyncHandler(async (req, res) => {
   res.json({ document: await documents.setStatus(req.params.id, req.user._id, req.body.status) });
 }));
 
