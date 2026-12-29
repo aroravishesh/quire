@@ -1,6 +1,8 @@
 const bcrypt = require('bcryptjs');
 const { marked } = require('marked');
 const { generateJSON } = require('@tiptap/html/server');
+const Activity = require('../models/Activity');
+const Comment = require('../models/Comment');
 const Document = require('../models/Document');
 const User = require('../models/User');
 const { extensions, parseContent } = require('../services/contentService');
@@ -15,7 +17,7 @@ const PEOPLE = [
 
 const DOCUMENTS = [
   {
-    title: 'Q1 launch plan', owner: 0, shares: [[1, 'editor'], [2, 'viewer']], hoursAgo: 2,
+    title: 'Q1 launch plan', owner: 0, shares: [[1, 'editor'], [2, 'commenter']], hoursAgo: 2,
     body: `# Q1 launch plan
 
 We ship the new onboarding in **three stages**, so support never sees every customer change at once.
@@ -28,8 +30,16 @@ We ship the new onboarding in **three stages**, so support never sees every cust
 
 ## Risks
 
-- Imported tables lose their layout
+- Images in imported files are left out
 - Two people editing one paragraph still need to talk to each other
+
+## Who does what
+
+| Stage | Owner | Ready by |
+|---|---|---|
+| Invite only | Maya | 12 January |
+| New accounts | Arjun | 26 January |
+| Everyone | Lena | 9 February |
 
 > If a stage slips, we move the date. We do not merge the stages.
 
@@ -77,14 +87,18 @@ async function seed() {
   if (await User.exists({ email: PEOPLE[0].email })) return false;
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   const users = await User.create(PEOPLE.map((p) => ({ ...p, passwordHash })));
-  await Document.create(DOCUMENTS.map(({ title, body, owner, shares, hoursAgo }) => ({
+  const documents = await Document.create(DOCUMENTS.map(({ title, body, owner, shares, hoursAgo }) => ({
     title,
     ...parseContent(generateJSON(marked.parse(body, { async: false }), extensions)),
     owner: users[owner]._id,
     lastEditedBy: users[owner]._id,
     contentUpdatedAt: new Date(Date.now() - hoursAgo * 3600 * 1000),
     shares: shares.map(([user, role]) => ({ user: users[user]._id, role })),
+    starredBy: title === DOCUMENTS[0].title ? [users[0]._id] : [],
   })));
+  await Activity.create(documents.map((d) => ({ document: d._id, actor: d.owner, type: 'created', createdAt: d.contentUpdatedAt })));
+  const [question] = await Comment.create([{ document: documents[0]._id, author: users[2]._id, body: 'Is this for new accounts only, or for people who come back too?', quote: 'under two minutes' }]);
+  await Comment.create([{ document: documents[0]._id, author: users[1]._id, parent: question._id, body: 'New accounts only. I will make that clearer.' }]);
   return true;
 }
 
