@@ -38,6 +38,8 @@ export class Syncer<R extends Reply> {
   private draining = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
+  /** Changes when the document is replaced, so an answer about the old one is ignored. */
+  private generation = 0;
   private readonly options: Options<R>;
 
   constructor(options: Options<R>) {
@@ -46,7 +48,12 @@ export class Syncer<R extends Reply> {
 
   /** True when the server has everything that was typed. */
   get isClean() {
-    return !this.running && this.state.kind === "saved" && !this.options.unsent();
+    return this.state.kind === "saved" && !this.options.unsent();
+  }
+
+  /** True when unsent text will not go out by itself. */
+  get isStuck() {
+    return this.isStopped || (this.state.kind === "error" && !this.state.retrying);
   }
 
   private get isStopped() {
@@ -68,16 +75,18 @@ export class Syncer<R extends Reply> {
     return this.running;
   }
 
-  /** Sends everything now. Resolves when there is nothing left to send, or sending failed. */
-  async flush(): Promise<void> {
-    if (!this.options.unsent()) return;
+  /** Sends everything now. Returns whether the server has it all. */
+  async flush(): Promise<boolean> {
+    if (!this.options.unsent()) return true;
     this.draining = true;
     await this.sync();
+    return !this.options.unsent();
   }
 
   /** The editor now shows exactly what the server has. */
   reset() {
     clearTimeout(this.timer);
+    this.generation++;
     this.failures = 0;
     this.set({ kind: "saved" });
   }
@@ -89,6 +98,7 @@ export class Syncer<R extends Reply> {
 
   private async run() {
     const { unsent, send, receive, reload, onReply } = this.options;
+    const { generation } = this;
     for (;;) {
       const steps = unsent() ?? undefined;
       if (steps) this.set({ kind: "saving" });
@@ -96,9 +106,11 @@ export class Syncer<R extends Reply> {
       try {
         reply = await send(steps);
       } catch (error) {
+        if (generation !== this.generation) return;
         this.fail(error as Failure);
         return;
       }
+      if (generation !== this.generation) return;
       this.failures = 0;
       onReply(reply);
       if (reply.resync) {
