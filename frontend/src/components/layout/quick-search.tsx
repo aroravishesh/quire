@@ -20,7 +20,9 @@ function Palette({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [results, setResults] = useState<{ for: string; documents: DocumentSummary[] }>({ for: "", documents: [] });
+  // Results for an earlier search must not be what Enter opens.
+  const documents = results.for === query.trim() ? results.documents : [];
   const [at, setAt] = useState(0);
 
   useEffect(() => {
@@ -30,7 +32,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(() => {
     let current = true;
-    const timer = setTimeout(() => api.list("all", query.trim()).then((r) => { if (current) { setDocuments(r.documents.slice(0, 7)); setAt(0); } }, () => {}), query ? 150 : 0);
+    const timer = setTimeout(() => api.list("all", query.trim()).then((r) => { if (current) { setResults({ for: query.trim(), documents: r.documents.slice(0, 7) }); setAt(0); } }, () => {}), query ? 150 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [query]);
 
@@ -68,7 +70,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     <dialog ref={dialog} aria-label="Quick search" onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className="rise mx-auto mt-[12vh] w-[min(38rem,calc(100vw-2rem))] rounded-3xl bg-surface text-foreground shadow-pop">
       <div className="flex items-center gap-3 border-b px-5">
         <Search className="size-[18px] text-subtle" />
-        <input autoFocus role="combobox" aria-expanded aria-controls="quick-list" aria-activedescendant={entries[at] && `quick-${at}`} value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} placeholder="Find a document or do something" className="h-14 flex-1 bg-transparent text-base outline-none" />
+        <input autoFocus role="combobox" aria-expanded aria-controls="quick-list" aria-activedescendant={entries[at] && `quick-${at}`} value={query} maxLength={100} onChange={(e) => { setQuery(e.target.value); setAt(0); }} onKeyDown={onKeyDown} placeholder="Find a document or do something" className="h-14 flex-1 bg-transparent text-base outline-none" />
         <kbd className="rounded-md border px-1.5 py-0.5 text-[11px] text-subtle">Esc</kbd>
       </div>
       <div id="quick-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
