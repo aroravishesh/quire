@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PaperCanvas } from "@/components/scene/paper-canvas";
 import { Button } from "@/components/ui/button";
-import { api, messageOf, type Sort } from "@/lib/api";
+import { api, ApiError, messageOf, type Sort } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { TEMPLATES } from "@/lib/templates";
@@ -51,7 +51,7 @@ function greeting() {
 
 export function Library({ view }: { view: View }) {
   const router = useRouter();
-  const user = useSession((s) => s.user);
+  const { user, setUser } = useSession();
   const fileInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -76,10 +76,14 @@ export function Library({ view }: { view: View }) {
     let current = true;
     api.list(view, search, { sort }).then(
       ({ documents, more }) => { if (current) { setDocuments(documents); setMore(more); setPages(1); setError(null); } },
-      (e) => { if (current) setError(messageOf(e)); },
+      (e) => {
+        if (!current) return;
+        if (e instanceof ApiError && e.status === 401) setUser(null);
+        else setError(messageOf(e));
+      },
     );
     return () => { current = false; };
-  }, [view, search, sort, reloads]);
+  }, [view, search, sort, reloads, setUser]);
 
   useEffect(() => {
     if (!canAdd) return;

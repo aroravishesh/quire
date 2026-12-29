@@ -34,6 +34,17 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
     return () => { current = false; clearTimeout(timer); };
   }, [user, setUser, router, pathname, attempt]);
 
+  // Signing in as someone else in another tab changes who this tab acts as, so it must not keep showing the first person.
+  useEffect(() => {
+    if (!user) return;
+    const check = () => api.me().then(
+      (now) => { if (now.user.id !== user.id) location.reload(); },
+      (e) => { if (e instanceof ApiError && e.status === 401 && !pathname.startsWith("/d/")) setUser(null); },
+    );
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [user, setUser, pathname]);
+
   if (user) return children;
   return (
     <div className="grid min-h-dvh place-items-center p-6 text-center">
