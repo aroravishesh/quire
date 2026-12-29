@@ -1,30 +1,23 @@
 "use client";
 
-import { ChevronsUpDown, LogOut, Moon } from "lucide-react";
+import { ChevronsUpDown, LogOut, MonitorOff, Moon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "@/components/ui/avatar";
 import { Menu } from "@/components/ui/menu";
 import { api, messageOf } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { toggleTheme } from "@/lib/theme";
 import { toastError } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-
-function toggleTheme() {
-  const root = document.documentElement;
-  const dark = root.dataset.theme !== "dark";
-  if (dark) root.dataset.theme = "dark";
-  else delete root.dataset.theme;
-  localStorage.setItem("theme", dark ? "dark" : "light");
-}
 
 export function UserMenu({ compact = false }: { compact?: boolean }) {
   const { user, setUser } = useSession();
   const router = useRouter();
   if (!user) return null;
 
-  async function signOut() {
+  async function signOut(end: () => Promise<void>) {
     try {
-      await api.logout();
+      await end();
       router.replace("/login");
       setUser(null);
     } catch (e) {
@@ -50,7 +43,8 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
       header={<p className="truncate border-b px-3 pt-1.5 pb-2.5 text-xs text-subtle">Signed in as {user.email}</p>}
       items={[
         { label: "Switch light / dark", icon: Moon, onSelect: toggleTheme },
-        { label: "Sign out or switch user", icon: LogOut, onSelect: signOut },
+        { label: "Sign out or switch user", icon: LogOut, onSelect: () => signOut(api.logout) },
+        { label: "Sign out on every device", icon: MonitorOff, onSelect: () => signOut(api.logoutEverywhere) },
       ]}
     />
   );

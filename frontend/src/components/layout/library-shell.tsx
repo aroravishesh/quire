@@ -1,18 +1,21 @@
 "use client";
 
-import { FileText, Menu as MenuIcon, Trash2, UserRound, UsersRound, X } from "lucide-react";
+import { FileText, Menu as MenuIcon, Search, Star, Trash2, UserRound, UsersRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
+import { Notifications } from "./notifications";
+import { openQuickSearch } from "./quick-search";
 import { UserMenu } from "./user-menu";
 
 const NAV = [
   { href: "/", label: "All documents", icon: FileText },
   { href: "/mine", label: "Owned by me", icon: UserRound },
   { href: "/shared", label: "Shared with me", icon: UsersRound },
+  { href: "/starred", label: "Starred", icon: Star },
   { href: "/trash", label: "Trash", icon: Trash2 },
 ];
 
@@ -21,7 +24,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
       <nav aria-label="Main" className="flex-1 space-y-1 px-3 py-3">
-        <p className="px-4 pb-1 text-[11px] font-bold tracking-wider text-subtle uppercase">Library</p>
+        <p className="px-4 pb-1 text-xs font-semibold text-subtle">Library</p>
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
@@ -30,7 +33,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               href={href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
-              className={cn("flex h-10 items-center gap-3 rounded-2xl px-4 transition-colors", active ? "bg-primary-soft font-semibold text-primary-text" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}
+              className={cn("flex h-10 items-center gap-3 rounded-2xl px-4 transition-colors", active ? "bg-foreground font-semibold text-background shadow-card" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}
             >
               <Icon className="size-[18px]" strokeWidth={active ? 2.2 : 1.8} />
               {label}
@@ -73,9 +76,16 @@ export function LibraryShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-surface px-3 md:hidden">
-          <Button variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setOpen(true)}><MenuIcon /></Button>
-          <Logo />
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-surface px-3 md:h-16 md:px-8">
+          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setOpen(true)}><MenuIcon /></Button>
+          <span className="md:hidden"><Logo /></span>
+          <button type="button" onClick={openQuickSearch} aria-label="Quick search" className="ml-auto flex h-9 items-center gap-2.5 rounded-full text-muted-foreground transition-colors hover:text-foreground max-md:size-9 max-md:justify-center max-md:hover:bg-muted md:mr-auto md:ml-0 md:w-80 md:border md:bg-background md:px-3.5 md:hover:border-border-strong">
+            <Search className="size-4" />
+            <span className="hidden flex-1 text-left md:block">Find or do anything</span>
+            <kbd className="hidden rounded-md border bg-surface px-1.5 text-[11px] md:block">Ctrl K</kbd>
+          </button>
+          <Notifications />
+          <span className="md:hidden"><UserMenu compact /></span>
         </header>
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-6xl px-4 pt-4 pb-24 md:px-8 md:pt-6">{children}</div>
