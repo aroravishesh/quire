@@ -18,7 +18,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       aria-label={title}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="rise m-auto w-[min(30rem,calc(100vw-2rem))] rounded-2xl bg-surface text-foreground shadow-pop"
+      className="rise m-auto w-[min(35rem,calc(100vw-2rem))] rounded-2xl bg-surface text-foreground shadow-pop"
     >
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between gap-4">

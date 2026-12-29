@@ -28,7 +28,14 @@
   --warning-soft: #fffbeb;
   --danger: #dc2626;
   --danger-soft: #fef2f2;
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 2px 8px -2px rgb(15 23 42 / 0.05);
+  --dot-blue: #2563eb;
+  --dot-green: #059669;
+  --dot-plum: #a8327f;
+  --dot-amber: #d97706;
+  --dot-red: #dc2626;
+  --mark: #fde68a;
+  --comment: rgb(217 119 6 / 0.16);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px -12px rgb(15 23 42 / 0.1);
   --shadow-pop: 0 16px 40px -8px rgb(15 23 42 / 0.18), 0 0 0 1px rgb(15 23 42 / 0.05);
 }
 
@@ -57,6 +64,13 @@
   --warning-soft: rgb(251 191 36 / 0.12);
   --danger: #f87171;
   --danger-soft: rgb(248 113 113 / 0.12);
+  --dot-blue: #60a5fa;
+  --dot-green: #34d399;
+  --dot-plum: #e08cc0;
+  --dot-amber: #fbbf24;
+  --dot-red: #f87171;
+  --mark: #854d0e;
+  --comment: rgb(251 191 36 / 0.2);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
@@ -81,6 +95,11 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-dot-blue: var(--dot-blue);
+  --color-dot-green: var(--dot-green);
+  --color-dot-plum: var(--dot-plum);
+  --color-dot-amber: var(--dot-amber);
+  --color-dot-red: var(--dot-red);
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
   --font-sans: var(--font-inter), system-ui, sans-serif;
@@ -105,9 +124,11 @@
 /* The dark panel on the sign-in page and at the top of the library. */
 .ink-panel {
   background:
-    radial-gradient(60% 90% at 85% 10%, rgb(37 99 235 / 0.4), transparent 70%),
-    radial-gradient(50% 80% at 20% 110%, rgb(71 85 140 / 0.35), transparent 70%),
-    #090b12;
+    radial-gradient(55% 90% at 82% 30%, rgb(37 99 235 / 0.42), transparent 70%),
+    radial-gradient(45% 70% at 100% 110%, rgb(168 50 127 / 0.28), transparent 70%),
+    linear-gradient(115deg, transparent 38%, rgb(148 163 255 / 0.07) 47%, transparent 56%),
+    #07090f;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), var(--shadow-card);
   color: #fff;
 }
 
@@ -139,6 +160,23 @@
 .prose-doc pre code { background: none; padding: 0; }
 .prose-doc hr { margin: 1.75em 0; border-top: 1px solid var(--border-strong); }
 .prose-doc hr.ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.prose-doc mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0.05em 0.1em; }
+.prose-doc ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+.prose-doc ul[data-type="taskList"] > li { display: flex; align-items: flex-start; gap: 0.6em; }
+.prose-doc ul[data-type="taskList"] > li > label { margin-top: 0.12em; }
+.prose-doc ul[data-type="taskList"] > li > div { flex: 1; min-width: 0; margin: 0; }
+.prose-doc ul[data-type="taskList"] > li input { width: 1.05em; height: 1.05em; accent-color: var(--primary); }
+.prose-doc ul[data-type="taskList"] > li[data-checked="true"] > div { color: var(--subtle); text-decoration: line-through; }
+.prose-doc .tableWrapper { overflow-x: auto; }
+.prose-doc table { width: 100%; border-collapse: collapse; font-size: 0.925em; line-height: 1.5; }
+.prose-doc th, .prose-doc td { position: relative; min-width: 5em; border: 1px solid var(--border-strong); padding: 0.55em 0.75em; text-align: left; vertical-align: top; }
+.prose-doc th { background: var(--muted); font-weight: 600; }
+.prose-doc td > * + *, .prose-doc th > * + * { margin-top: 0.4em; }
+.prose-doc .selectedCell::after { content: ""; position: absolute; inset: 0; background: rgb(37 99 235 / 0.12); pointer-events: none; }
+.prose-doc .comment-mark { background: var(--comment); border-bottom: 2px solid var(--dot-amber); cursor: pointer; }
+.prose-doc .comment-mark.active { background: rgb(217 119 6 / 0.34); }
+.prose-doc .remote-caret { position: relative; margin-inline: -1px; border-left: 2px solid var(--person); pointer-events: none; }
+.prose-doc .remote-caret > span { position: absolute; bottom: 100%; left: -2px; border-radius: 6px 6px 6px 0; background: var(--person); padding: 1px 6px; color: #fff; font: 600 11px/1.5 var(--font-sans); white-space: nowrap; text-decoration: none; }
 .prose-doc p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
@@ -160,6 +198,8 @@
     --logo-2: #a17c35;
   }
   .no-print { display: none !important; }
+  .prose-doc .remote-caret { display: none; }
+  .prose-doc .comment-mark { background: none; border: 0; }
   .print-page, .print-page * { overflow: visible !important; }
   .print-page { display: block !important; height: auto !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: #fff !important; }
   body { background: #fff; }
