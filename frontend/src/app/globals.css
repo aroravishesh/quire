@@ -148,6 +148,17 @@
 }
 
 @media print {
+  /* Paper is white, whichever theme is on screen. */
+  [data-theme="dark"] {
+    color-scheme: light;
+    --foreground: #0f172a;
+    --muted: #f1f5f9;
+    --muted-foreground: #475569;
+    --subtle: #64748b;
+    --border-strong: #cbd5e1;
+    --primary-text: #1d4ed8;
+    --logo-2: #a17c35;
+  }
   .no-print { display: none !important; }
   .print-page, .print-page * { overflow: visible !important; }
   .print-page { display: block !important; height: auto !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: #fff !important; }
