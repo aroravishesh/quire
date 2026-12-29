@@ -1,0 +1,10 @@
+# Optional. Only if you would rather not let the API download its own MongoDB:
+#   docker compose up -d
+#   MONGODB_URI=mongodb://127.0.0.1:27018/quire in backend/.env, then `npm --prefix backend run seed`
+services:
+  mongo:
+    image: mongo:8
+    ports: ["127.0.0.1:27018:27017"]
+    volumes: ["mongo-data:/data/db"]
+volumes:
+  mongo-data:
