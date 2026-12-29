@@ -30,7 +30,7 @@
 
 ## Run it
 
-You need Node.js 20.19 or newer. You do not need to install MongoDB.
+You need Node.js 22 or newer. You do not need to install MongoDB.
 
 ```bash
 npm install
