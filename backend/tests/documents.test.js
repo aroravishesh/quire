@@ -90,3 +90,15 @@ test('bad ids and long titles get a clear 400', async () => {
   await people.maya.get('/api/documents/nope').expect(400);
   await people.maya.post('/api/documents').send({ title: 'x'.repeat(201) }).expect(400);
 });
+
+test('links keep only their address, and extreme nesting is refused', async () => {
+  const { id } = await createDoc(people.maya);
+  const href = 'https://example.com';
+  const styled = doc(paragraph({ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href, class: 'fixed inset-0', target: { a: 1 } } }] }));
+  await people.maya.put(`/api/documents/${id}/content`).send({ baseRevision: 1, content: styled }).expect(200);
+  assert.deepEqual((await open(people.maya, id)).content.content[0].content[0].marks, [{ type: 'link', attrs: { href } }]);
+
+  let deep = paragraph('x');
+  for (let i = 0; i < 95; i++) deep = { type: 'blockquote', content: [deep] };
+  await people.maya.put(`/api/documents/${id}/content`).send({ baseRevision: 2, content: doc(deep) }).expect(400);
+});

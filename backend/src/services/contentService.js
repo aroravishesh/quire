@@ -1,5 +1,6 @@
 const { getSchema } = require('@tiptap/core');
 const Highlight = require('@tiptap/extension-highlight').default;
+const Link = require('@tiptap/extension-link').default;
 const { TaskItem, TaskList } = require('@tiptap/extension-list');
 const { TableKit } = require('@tiptap/extension-table');
 const TextAlign = require('@tiptap/extension-text-align').default;
@@ -12,13 +13,21 @@ const HEADING_LEVELS = [1, 2, 3];
 
 const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
 
+/**
+ * A link keeps its address and nothing else, so nobody can store a link that is
+ * styled to cover the page. Addresses that lead nowhere useful become plain text.
+ */
+const SafeLink = Link.extend({
+  addAttributes: () => ({ href: { default: null, parseHTML: (element) => element.getAttribute('href') } }),
+}).configure({ isAllowedUri: (uri) => SAFE_LINK.test(uri ?? '') });
+
 /** Must match the editor's extensions in frontend/src/lib/editor-extensions.ts. */
 const extensions = [
   StarterKit.configure({
     heading: { levels: HEADING_LEVELS },
-    // Imported links that point nowhere useful (relative paths, scripts) become plain text.
-    link: { isAllowedUri: (uri) => SAFE_LINK.test(uri ?? '') },
+    link: false,
   }),
+  SafeLink,
   Highlight,
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -34,6 +43,8 @@ const isSpan = (n) => Number.isInteger(n) && n >= 1 && n <= 100;
 function assertAttributes({ type, attrs }) {
   const ok = {
     heading: () => HEADING_LEVELS.includes(attrs.level),
+    codeBlock: () => attrs.language === null || (typeof attrs.language === 'string' && /^\S{1,50}$/.test(attrs.language)),
+    orderedList: () => (attrs.start === null || Number.isInteger(attrs.start)) && (attrs.type == null || (typeof attrs.type === 'string' && /^\w{1,10}$/.test(attrs.type))),
     taskItem: () => typeof attrs.checked === 'boolean',
     tableCell: () => isSpan(attrs.colspan) && isSpan(attrs.rowspan) && (attrs.colwidth === null || (Array.isArray(attrs.colwidth) && attrs.colwidth.every((w) => w === null || Number.isFinite(w)))),
   };
@@ -88,8 +99,16 @@ function applySteps(content, steps) {
   return result;
 }
 
+/** MongoDB refuses documents nested deeper than about 90 of our levels. */
+const MAX_DEPTH = 60;
+function assertShallow(node, depth = 0) {
+  if (depth > MAX_DEPTH) throw new Error('nested too deeply');
+  node.forEach((child) => assertShallow(child, depth + 1));
+}
+
 /** Checks a document and returns what is stored for it. */
 function describe(doc) {
+  assertShallow(doc);
   doc.check();
   doc.descendants((node) => {
     assertAttributes(node);
