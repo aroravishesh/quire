@@ -13,6 +13,7 @@ export function timeAgo(iso: string, now = Date.now()) {
   return (date.getFullYear() === new Date(now).getFullYear() ? sameYear : otherYear).format(date);
 }
 
+export const dayOf = (iso: string) => sameYear.format(new Date(iso));
 export const exactTime = (iso: string) => exact.format(new Date(iso));
 export const plural = (n: number, word: string) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
 export const initials = (name: string) => name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase();
