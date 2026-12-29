@@ -5,7 +5,7 @@
   "description": "Quire API: documents, sharing, file import and version history",
   "main": "src/server.js",
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "node --watch-path=src src/server.js",
@@ -16,6 +16,7 @@
   "dependencies": {
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-highlight": "^3.35.3",
+    "@tiptap/extension-link": "^3.35.3",
     "@tiptap/extension-list": "^3.35.3",
     "@tiptap/extension-table": "^3.35.3",
     "@tiptap/extension-text-align": "^3.35.3",
@@ -26,7 +27,6 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^18.0.10",
     "express": "^4.22.3",
-    "express-rate-limit": "^8.7.6",
     "express-validator": "^7.3.2",
     "happy-dom": "^21.0.4",
     "helmet": "^9.0.0",

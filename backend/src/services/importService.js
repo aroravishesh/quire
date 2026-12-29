@@ -1,11 +1,20 @@
 const path = require('path');
+const { Readable } = require('stream');
+const JSZip = require('jszip');
 const mammoth = require('mammoth');
 const { Marked } = require('marked');
 const { generateJSON } = require('@tiptap/html/server');
+const config = require('../config');
 const ApiError = require('../utils/ApiError');
 const { EMPTY, extensions, parseContent } = require('./contentService');
 
 const SUPPORTED = ['.txt', '.md', '.docx'];
+/** A small file can unpack into a huge one. These stop it before it fills the server's memory. */
+const MAX_XML_BYTES = 3 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 40 * 1024 * 1024;
+const MAX_BLOCKS = 10_000;
+
+const TOO_LONG = () => new ApiError(413, 'CONTENT_TOO_LARGE', 'This file is too long to import. Try splitting it into two.');
 
 /** Writes checklists the way the editor reads them. */
 const markdown = new Marked({
@@ -13,7 +22,7 @@ const markdown = new Marked({
   renderer: {
     list(token) {
       if (token.ordered || !token.items.length || !token.items.every((i) => i.task)) return false;
-      const items = token.items.map((i) => `<li data-type="taskItem" data-checked="${!!i.checked}">${this.parser.parse(i.tokens, !!i.loose).replace(/<input[^>]*>/g, '')}</li>`);
+      const items = token.items.map((i) => `<li data-type="taskItem" data-checked="${!!i.checked}">${this.parser.parse(i.tokens, !!i.loose).replace(/<input[^<>]*>/g, '')}</li>`);
       return `<ul data-type="taskList">${items.join('')}</ul>`;
     },
   },
@@ -40,14 +49,41 @@ function textToHtml(text) {
     .join('');
 }
 
+/** Unpacks piece by piece and stops at the limit, without trusting the sizes the file claims. */
+async function assertUnpacksSmall(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  let total = 0;
+  for (const entry of Object.values(zip.files)) {
+    let size = 0;
+    for await (const chunk of new Readable().wrap(entry.nodeStream())) {
+      size += chunk.length;
+      total += chunk.length;
+      if (total > MAX_UNPACKED_BYTES || (/\.(xml|rels)$/i.test(entry.name) && size > MAX_XML_BYTES)) throw TOO_LONG();
+    }
+  }
+}
+
+function markdownToHtml(text) {
+  try {
+    return markdown.parse(text);
+  } catch {
+    throw ApiError.badRequest('We could not read the formatting in this Markdown file.', 'UNREADABLE_FILE');
+  }
+}
+
 async function docxToHtml(buffer) {
   try {
+    await assertUnpacksSmall(buffer);
     const { value } = await mammoth.convertToHtml(
       { buffer },
-      { styleMap: ['u => u', "p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh"] },
+      { styleMap: ['u => u', "p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh"],
+        // Pictures are left out, so do not read them. The empty tag is there to be counted.
+        convertImage: mammoth.images.imgElement(async () => ({ src: '' })),
+      },
     );
     return value;
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw ApiError.badRequest('We could not open this Word file. It may be damaged or password protected.', 'UNREADABLE_FILE');
   }
 }
@@ -72,12 +108,15 @@ async function convertFile(file) {
   if (ext === '.docx') html = await docxToHtml(file.buffer);
   else {
     const text = decodeText(file.buffer);
-    html = ext === '.md' ? markdown.parse(text) : textToHtml(text);
+    html = ext === '.md' ? markdownToHtml(text) : textToHtml(text);
   }
+
+  const blocks = html.match(/<(?:p|h[1-6]|li|t[rdh]|blockquote|pre|hr|br)\b/gi)?.length ?? 0;
+  if (html.length > config.maxContentBytes || blocks > MAX_BLOCKS) throw TOO_LONG();
 
   const warnings = findLosses(html);
   // The editor has three heading sizes; deeper ones become the smallest.
-  const simplified = html.replace(/<img\b[^>]*>/gi, '').replace(/<(\/?)h[4-6]\b/gi, '<$1h3');
+  const simplified = html.replace(/<img\b[^<>]*>/gi, '').replace(/<(\/?)h[4-6]\b/gi, '<$1h3');
   const json = simplified.trim() ? generateJSON(simplified, extensions) : EMPTY;
   const title = path.basename(file.originalname, path.extname(file.originalname)).trim().slice(0, 200) || 'Imported document';
   return { title, ...parseContent(json), warnings };

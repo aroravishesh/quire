@@ -12,7 +12,7 @@ function docx(body) {
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
   zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`);
-  return zip.generateAsync({ type: 'nodebuffer' });
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
 test('markdown becomes a formatted document named after the file', async () => {
@@ -77,4 +77,23 @@ test('files that cannot be imported say why', async () => {
   assert.equal(await code('a.txt', [0xff, 0xfe, 0x00], 400), 'UNREADABLE_FILE');
   assert.equal(await code('a.txt', Buffer.alloc(4 * 1024 * 1024 + 1, 'a'), 413), 'FILE_TOO_LARGE');
   await people.maya.post('/api/documents/import').expect(400);
+});
+
+test('files built to overload the server are refused quickly', async () => {
+  const paragraph = '<w:p><w:r><w:t>a</w:t></w:r></w:p>';
+  const bomb = await docx(paragraph.repeat(200_000));
+  assert.ok(bomb.length < 200_000);
+  const started = Date.now();
+  for (const [name, data] of [['bomb.docx', bomb], ['many.txt', 'a\n\n'.repeat(300_000)]]) {
+    assert.equal((await upload(name, data).expect(413)).body.error.code, 'CONTENT_TOO_LARGE');
+  }
+  await upload('open-tags.md', `<div>\n${'<img '.repeat(40_000)}`);
+  await upload('quotes.md', '>'.repeat(20_000)).expect(400);
+  assert.ok(Date.now() - started < 8000, `took ${Date.now() - started} ms`);
+});
+
+test('a broken upload gets a clear 400', async () => {
+  await people.maya.post('/api/documents/import').set('Content-Type', 'multipart/form-data').send('x').expect(400);
+  await people.maya.post('/api/documents/import').set('Content-Type', 'multipart/form-data; boundary=b').send('--b\r\nContent-Disposition: form-data; name="file"; filename="a.md"\r\n\r\ncut').expect(400);
+  await people.maya.get('/api/documents/%').expect(400);
 });
