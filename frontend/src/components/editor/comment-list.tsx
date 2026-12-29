@@ -42,6 +42,25 @@ function Composer({ label, submit, autoFocus, onSend, onCancel }: { label: strin
   );
 }
 
+/** One comment or reply. `onDelete` is left out for people who may not delete it. */
+function Entry({ entry, onDelete }: { entry: CommentEntry; onDelete?: () => void }) {
+  return (
+    <div className="group/entry flex gap-2.5">
+      {entry.author && <Avatar person={entry.author} className="size-7 text-[10px]" />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-semibold">{entry.author?.name ?? "Someone"}</span>
+          <time dateTime={entry.at} title={exactTime(entry.at)} className="flex-1 text-xs whitespace-nowrap text-subtle">{timeAgo(entry.at)}</time>
+          {onDelete && (
+            <button type="button" aria-label="Delete comment" title="Delete" onClick={onDelete} className="rounded-md p-1 text-subtle opacity-0 group-hover/entry:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:opacity-100"><Trash2 className="size-3.5" /></button>
+          )}
+        </div>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.body}</p>
+      </div>
+    </div>
+  );
+}
+
 type Props = {
   documentId: string;
   role: Role;
@@ -76,24 +95,8 @@ export function CommentList({ documentId, role, threads, active, draftQuote, onT
     }
   }
 
-  function Entry({ entry }: { entry: CommentEntry }) {
-    const mine = entry.author?.id === me?.id;
-    return (
-      <div className="group/entry flex gap-2.5">
-        {entry.author && <Avatar person={entry.author} className="size-7 text-[10px]" />}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-semibold">{entry.author?.name ?? "Someone"}</span>
-            <time dateTime={entry.at} title={exactTime(entry.at)} className="flex-1 text-xs whitespace-nowrap text-subtle">{timeAgo(entry.at)}</time>
-            {canComment && (mine || role === "owner") && (
-              <button type="button" aria-label="Delete comment" title="Delete" onClick={() => act(() => api.deleteComment(documentId, entry.id))} className="rounded-md p-1 text-subtle opacity-0 group-hover/entry:opacity-100 hover:text-danger focus-visible:opacity-100"><Trash2 className="size-3.5" /></button>
-            )}
-          </div>
-          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.body}</p>
-        </div>
-      </div>
-    );
-  }
+  const deleter = (entry: CommentEntry) =>
+    canComment && (entry.author?.id === me?.id || role === "owner") ? () => void act(() => api.deleteComment(documentId, entry.id)) : undefined;
 
   return (
     <>
@@ -126,8 +129,8 @@ export function CommentList({ documentId, role, threads, active, draftQuote, onT
             {thread.quote && (
               <button type="button" onClick={() => onActive(thread)} title="Show in the document" className="line-clamp-2 w-full border-l-2 border-dot-amber pl-2.5 text-left text-[13px] text-muted-foreground hover:text-foreground">{thread.quote}</button>
             )}
-            <Entry entry={thread} />
-            {thread.replies.map((reply) => <Entry key={reply.id} entry={reply} />)}
+            <Entry entry={thread} onDelete={deleter(thread)} />
+            {thread.replies.map((reply) => <Entry key={reply.id} entry={reply} onDelete={deleter(reply)} />)}
             {canComment && !thread.resolvedAt && <Composer label="Reply" submit="Reply" onSend={(body) => act(() => api.comment(documentId, { body, parent: thread.id }))} />}
             {thread.resolvedAt && <p className="text-[13px] text-subtle">Resolved by {thread.resolvedBy?.name ?? "someone"} {timeAgo(thread.resolvedAt)}</p>}
             {canComment && (
