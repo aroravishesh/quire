@@ -35,7 +35,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
           <Avatar person={user} />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold">{user.name}</span>
-            <span className="block truncate text-xs text-subtle">{user.title}</span>
+            <span className="block truncate text-xs text-subtle">{user.title || user.email}</span>
           </span>
           <ChevronsUpDown className="size-4 text-subtle" />
         </>
