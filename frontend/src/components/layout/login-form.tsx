@@ -12,7 +12,7 @@ const field = "mt-1.5 h-11 w-full rounded-xl border bg-surface px-3.5 outline-no
 
 export function LoginForm() {
   const router = useRouter();
-  const next = safeNext(useSearchParams().get("next"));
+  const next = useSearchParams().get("next");
   const setUser = useSession((s) => s.setUser);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function LoginForm() {
     try {
       const { user } = await api.login(email, password);
       setUser(user);
-      router.replace(next);
+      router.replace(safeNext(next, location.origin));
     } catch (e) {
       setError(messageOf(e));
       setBusy(false);
@@ -33,7 +33,7 @@ export function LoginForm() {
   return (
     <>
       <h2 className="mt-10 text-2xl font-bold tracking-tight">Try it as someone</h2>
-      <p className="mt-1 text-muted-foreground">Three demo people, already sharing documents. Pick one to sign in.</p>
+      <p className="mt-1 text-muted-foreground">Three demo people, already sharing documents. To be two people at once, open a private window for the second.</p>
       <div className="mt-5 space-y-2">
         {DEMO_ACCOUNTS.map((person) => (
           <button

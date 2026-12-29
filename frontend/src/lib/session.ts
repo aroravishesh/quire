@@ -15,4 +15,12 @@ export const DEMO_ACCOUNTS = [
 ];
 
 /** Only paths on this site, so a crafted link cannot send someone elsewhere after signing in. */
-export const safeNext = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : "/");
+export function safeNext(next: string | null, origin: string) {
+  try {
+    // Parsed the way a browser would, so odd characters cannot hide another address.
+    const url = new URL(next ?? "/", origin);
+    return url.origin === origin ? `${url.pathname}${url.search}` : "/";
+  } catch {
+    return "/";
+  }
+}
