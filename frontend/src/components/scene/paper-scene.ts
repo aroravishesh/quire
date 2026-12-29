@@ -121,7 +121,7 @@ export function startPaperScene(canvas: HTMLCanvasElement, { still, lift = 0 }: 
     const material = metal(color);
     for (let i = 0; i < 3; i++) {
       const at = band * 0.95 + i * 0.27;
-      add(group, bar, material).position.set(-2.75 + at, 2.95 - at, -1.5 + band * 0.18);
+      add(group, bar, material).position.set(-2.5 + at, 2.6 - at, -1.5 + band * 0.18);
     }
     world.add(group);
     return group;
@@ -188,7 +188,7 @@ export function startPaperScene(canvas: HTMLCanvasElement, { still, lift = 0 }: 
       mesh.position.y = Math.sin(time * 0.7 + i * 1.6) * 0.07;
     });
     rails.forEach((group, i) => { group.position.z = Math.sin(time * 0.6 + i * 0.9) * 0.12; });
-    dot.position.set(2.45 + Math.cos(time * 0.5) * 0.16, -2 + Math.sin(time * 0.9) * 0.18, 0.7);
+    dot.position.set(2.45 + Math.cos(time * 0.5) * 0.16, -1.7 + Math.sin(time * 0.9) * 0.14, 0.7);
     renderer.render(scene, camera);
   }
 
@@ -198,7 +198,7 @@ export function startPaperScene(canvas: HTMLCanvasElement, { still, lift = 0 }: 
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // Keeps the whole page in view in wide and in tall panels.
-    camera.position.set(0, 0, (lift ? 14.5 : 12.6) / Math.min(1, camera.aspect * 1.05));
+    camera.position.set(0, 0, (lift ? 13.6 : 10.4) / Math.min(1, camera.aspect * 1.05));
     camera.updateProjectionMatrix();
     if (!frame) draw(elapsed, 0);
   }
