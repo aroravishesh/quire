@@ -6,6 +6,8 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     title: { type: String, default: '' },
     color: { type: String, default: '#2563eb' },
+    /** Raised to end every session at once. Each session carries the number it started with. */
+    sessionVersion: { type: Number, default: 0 },
     passwordHash: { type: String, required: true, select: false },
   },
   { timestamps: true },

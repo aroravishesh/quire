@@ -44,6 +44,13 @@ router.post('/logout', (req, res) => {
   res.status(204).end();
 });
 
+/** Ends this person's sessions on every device. */
+router.post('/logout-everywhere', requireUser, asyncHandler(async (req, res) => {
+  await User.updateOne({ _id: req.user._id }, { $inc: { sessionVersion: 1 } });
+  endSession(res);
+  res.status(204).end();
+}));
+
 router.get('/me', requireUser, (req, res) => res.json({ user: req.user.toPublic() }));
 
 /** The workspace directory, used to suggest people when sharing. */
