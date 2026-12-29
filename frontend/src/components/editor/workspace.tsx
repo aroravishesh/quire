@@ -395,7 +395,7 @@ export function Workspace({ initial }: { initial: FullDocument }) {
             <div className={page} onClick={onTextClick}><EditorContent editor={editor} /></div>
           </div>
           <p className="no-print mx-auto mt-3 max-w-[816px] px-1 text-center text-[13px] text-subtle">
-            {editor && <WordCount editor={editor} />}{doc.importedFrom && ` · Imported from ${doc.importedFrom}`}
+            {editor && !preview && <WordCount editor={editor} />}{doc.importedFrom && !preview && ` · Imported from ${doc.importedFrom}`}
           </p>
         </main>
         {panel && tabs.includes(panel) && (
