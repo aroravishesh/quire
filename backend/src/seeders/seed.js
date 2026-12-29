@@ -1,11 +1,10 @@
 const bcrypt = require('bcryptjs');
-const { marked } = require('marked');
-const { generateJSON } = require('@tiptap/html/server');
 const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Document = require('../models/Document');
 const User = require('../models/User');
-const { extensions, parseContent } = require('../services/contentService');
+const { parseContent } = require('../services/contentService');
+const { htmlToContent, markdownToHtml } = require('../services/htmlService');
 
 /** Public on purpose: these accounts exist so anyone can try sharing. */
 const DEMO_PASSWORD = 'quire-demo';
@@ -87,15 +86,15 @@ async function seed() {
   if (await User.exists({ email: PEOPLE[0].email })) return false;
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   const users = await User.create(PEOPLE.map((p) => ({ ...p, passwordHash, demo: true })));
-  const documents = await Document.create(DOCUMENTS.map(({ title, body, owner, shares, hoursAgo }) => ({
+  const documents = await Document.create(await Promise.all(DOCUMENTS.map(async ({ title, body, owner, shares, hoursAgo }) => ({
     title,
-    ...parseContent(generateJSON(marked.parse(body, { async: false }), extensions)),
+    ...parseContent(await htmlToContent(await markdownToHtml(body))),
     owner: users[owner]._id,
     lastEditedBy: users[owner]._id,
     contentUpdatedAt: new Date(Date.now() - hoursAgo * 3600 * 1000),
     shares: shares.map(([user, role]) => ({ user: users[user]._id, role })),
     starredBy: title === DOCUMENTS[0].title ? [users[0]._id] : [],
-  })));
+  }))));
   await Activity.create(documents.map((d) => ({ document: d._id, actor: d.owner, type: 'created', createdAt: d.contentUpdatedAt })));
   const [question] = await Comment.create([{ document: documents[0]._id, author: users[2]._id, body: 'Is this for new accounts only, or for people who come back too?', quote: 'under two minutes' }]);
   await Comment.create([{ document: documents[0]._id, author: users[1]._id, parent: question._id, body: 'New accounts only. I will make that clearer.' }]);

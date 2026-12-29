@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const { test } = require('node:test');
 const JSZip = require('jszip');
 const { setup } = require('./helpers');
@@ -96,4 +98,10 @@ test('a broken upload gets a clear 400', async () => {
   await people.maya.post('/api/documents/import').set('Content-Type', 'multipart/form-data').send('x').expect(400);
   await people.maya.post('/api/documents/import').set('Content-Type', 'multipart/form-data; boundary=b').send('--b\r\nContent-Disposition: form-data; name="file"; filename="a.md"\r\n\r\ncut').expect(400);
   await people.maya.get('/api/documents/%').expect(400);
+});
+
+test('the API loads and imports on hosts that cannot require() ES modules', { skip: !process.allowedNodeEnvironmentFlags.has('--no-experimental-require-module') }, () => {
+  const script = "require('./src/app'); require('./src/services/importService').convertFile({ originalname: 'a.md', size: 3, buffer: Buffer.from('# a') }).then((r) => process.stdout.write(r.text))";
+  const { stdout, stderr } = spawnSync(process.execPath, ['--no-experimental-require-module', '-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(stdout, 'a', stderr);
 });

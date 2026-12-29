@@ -2,11 +2,10 @@ const path = require('path');
 const { Readable } = require('stream');
 const JSZip = require('jszip');
 const mammoth = require('mammoth');
-const { Marked } = require('marked');
-const { generateJSON } = require('@tiptap/html/server');
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
-const { EMPTY, extensions, parseContent } = require('./contentService');
+const { EMPTY, parseContent } = require('./contentService');
+const { htmlToContent, markdownToHtml } = require('./htmlService');
 
 const SUPPORTED = ['.txt', '.md', '.docx'];
 /** A small file can unpack into a huge one. These stop it before it fills the server's memory. */
@@ -15,18 +14,6 @@ const MAX_UNPACKED_BYTES = 40 * 1024 * 1024;
 const MAX_BLOCKS = 10_000;
 
 const TOO_LONG = () => new ApiError(413, 'CONTENT_TOO_LARGE', 'This file is too long to import. Try splitting it into two.');
-
-/** Writes checklists the way the editor reads them. */
-const markdown = new Marked({
-  gfm: true,
-  renderer: {
-    list(token) {
-      if (token.ordered || !token.items.length || !token.items.every((i) => i.task)) return false;
-      const items = token.items.map((i) => `<li data-type="taskItem" data-checked="${!!i.checked}">${this.parser.parse(i.tokens, !!i.loose).replace(/<input[^<>]*>/g, '')}</li>`);
-      return `<ul data-type="taskList">${items.join('')}</ul>`;
-    },
-  },
-});
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -63,9 +50,9 @@ async function assertUnpacksSmall(buffer) {
   }
 }
 
-function markdownToHtml(text) {
+async function readMarkdown(text) {
   try {
-    return markdown.parse(text);
+    return await markdownToHtml(text);
   } catch {
     throw ApiError.badRequest('We could not read the formatting in this Markdown file.', 'UNREADABLE_FILE');
   }
@@ -108,7 +95,7 @@ async function convertFile(file) {
   if (ext === '.docx') html = await docxToHtml(file.buffer);
   else {
     const text = decodeText(file.buffer);
-    html = ext === '.md' ? markdownToHtml(text) : textToHtml(text);
+    html = ext === '.md' ? await readMarkdown(text) : textToHtml(text);
   }
 
   const blocks = html.match(/<(?:p|h[1-6]|li|t[rdh]|blockquote|pre|hr|br)\b/gi)?.length ?? 0;
@@ -117,7 +104,7 @@ async function convertFile(file) {
   const warnings = findLosses(html);
   // The editor has three heading sizes; deeper ones become the smallest.
   const simplified = html.replace(/<img\b[^<>]*>/gi, '').replace(/<(\/?)h[4-6]\b/gi, '<$1h3');
-  const json = simplified.trim() ? generateJSON(simplified, extensions) : EMPTY;
+  const json = simplified.trim() ? await htmlToContent(simplified) : EMPTY;
   const title = path.basename(file.originalname, path.extname(file.originalname)).trim().slice(0, 200) || 'Imported document';
   return { title, ...parseContent(json), warnings };
 }

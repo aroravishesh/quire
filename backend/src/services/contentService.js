@@ -120,4 +120,4 @@ function describe(doc) {
   return { content: JSON.parse(JSON.stringify(doc.toJSON(), compact)), text, preview: text.slice(0, 400) };
 }
 
-module.exports = { applySteps, EMPTY, extensions, parseContent };
+module.exports = { applySteps, EMPTY, parseContent, schema };
